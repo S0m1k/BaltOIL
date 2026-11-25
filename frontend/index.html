@@ -4549,10 +4549,15 @@ function toggleCreateSub(e) {
   caret.classList.toggle('expanded', !expanded);
 }
 
+// Организация, которую нужно выбрать после загрузки списка (дублирование заявки).
+// Сбрасывается, когда пользователь сам меняет клиента/организацию или заявка создана.
+let _orgSelectWanted = null;
 function switchTab(tab) {
   if (tab === 'create' && currentUser?.role === 'driver') { tab = 'orders'; }
   // «Только чаты»: любые попытки уйти с чата возвращают в чат (профиль разрешён)
   if (_isChatsOnly() && tab !== 'chat' && tab !== 'profile') { tab = 'chat'; }
+  // Ушли с формы — организация из дублирования не должна всплыть в следующей заявке
+  if (tab !== 'create') _orgSelectWanted = null;
   document.querySelectorAll('.nav-tab').forEach(t =>
     t.classList.toggle('active', t.dataset.tab === tab));
   document.querySelectorAll('.nav-sub-tab').forEach(t =>
@@ -6552,6 +6557,9 @@ async function duplicateOrder(orderId) {
     order = await orderGet(`/orders/${orderId}`);
   } catch (e) { toast(e.message, 'error'); return; }
 
+  // Организацию исходной заявки проставит ПОСЛЕДНЯЯ загрузка списка организаций,
+  // какой бы из параллельных загрузок она ни оказалась (жалоба 25.11.2026).
+  _orgSelectWanted = order.organization_id || null;
   switchTab('create');
   // switchTab('create') запускает несколько асинхронных загрузок (клиенты, водители,
   // топливо). Ждём их и только потом проставляем значения — иначе селекты перезапишут
@@ -7190,6 +7198,7 @@ function updatePaymentUI() {
 // Смена организации в форме заявки: пересчитать цену И перезагрузить типы
 // оплаты — кредит («в долг») задаётся на организации, а не на клиенте.
 function onOrderOrgChange() {
+  _orgSelectWanted = null; // пользователь выбрал организацию сам
   updatePricePreview();
   refreshPaymentRadios();
   // CRM-45: у организации свой список сохранённых объектов с контактами приёмки
@@ -7259,6 +7268,7 @@ async function loadClientSelectForOrder() {
       clients.map(c => `<option value="${c.id}"${c.id === current ? ' selected' : ''}>${escHtml(c.full_name || c.email)} — ${escHtml(c.email || c.phone || '')}</option>`).join('');
     // Reload payment radios, saved objects + organizations when manager picks a different client
     sel.onchange = async () => {
+      _orgSelectWanted = null; // сменили клиента — организация из дублирования неактуальна
       const cid = sel.value;
       toggleOneOffFields(cid === '__oneoff__');
       loadSavedObjects();
@@ -7424,33 +7434,59 @@ async function deleteSavedObject() {
 // orgOnly (правки 2026-09-02): выбран пункт «От организации (без клиента)» —
 // организация обязательна, поэтому первый пункт не «Физлицо», а плейсхолдер,
 // и блок остаётся видимым даже при пустом списке (иначе выбор нечем исправить).
+// @pure:org-keep
+// Список организаций в форме заявки перерисовывается несколькими параллельными
+// загрузками (switchTab + смена клиента + дублирование). Уже выбранная организация
+// сохраняется, если она есть в новом списке: иначе опоздавшая загрузка стирала
+// организацию, проставленную дублированием (жалоба 25.11.2026, «опять не
+// прикрепилась»).
+function keptOrgValue(currentValue, optionValues) {
+  return currentValue && (optionValues || []).includes(currentValue) ? currentValue : '';
+}
+// @end:org-keep
+
+let _orgSelectSeq = 0;
 async function loadOrganizationSelectForOrder(userId, orgOnly = false) {
   const group = document.getElementById('c-org-group');
   const sel   = document.getElementById('c-organization');
   if (!group || !sel) return;
+  const seq = ++_orgSelectSeq;
   const isStaff = currentUser?.role === 'manager' || currentUser?.role === 'admin';
   const placeholder = orgOnly
     ? '<option value="">— выберите организацию —</option>'
     : '<option value="">Физлицо (на себя)</option>';
-  sel.innerHTML = placeholder;
   // Staff без выбранного клиента видит ВСЕ организации (правки 2026-07-22):
   // так оформляются заявки на «ничейные» организации, созданные без клиента.
-  if (!userId && !isStaff) { group.style.display = 'none'; return; }
+  if (!userId && !isStaff) { sel.innerHTML = placeholder; group.style.display = 'none'; return; }
+  let orgs = null;
   try {
     const path = isStaff && userId ? `/organizations?user_id=${userId}` : '/organizations';
-    const orgs = await authGet(path);
-    if (Array.isArray(orgs) && orgs.length) {
-      sel.innerHTML = placeholder + orgs.map(o =>
-        `<option value="${o.id}">${escHtml(o.company_name)}${o.inn ? ' (ИНН ' + escHtml(o.inn) + ')' : ''}</option>`
-      ).join('');
-      group.style.display = '';
-    } else {
-      group.style.display = orgOnly ? '' : 'none';
-    }
-  } catch {
+    orgs = await authGet(path);
+  } catch { orgs = null; }
+  // Пока грузили, началась более новая загрузка — её результат и победит.
+  if (seq !== _orgSelectSeq) return;
+  // Выбор читаем ПОСЛЕ загрузки: его могло проставить дублирование заявки.
+  const before = sel.value;
+  const keep = keptOrgValue(_orgSelectWanted || before, Array.isArray(orgs) ? orgs.map(o => o.id) : []);
+  if (Array.isArray(orgs) && orgs.length) {
+    sel.innerHTML = placeholder + orgs.map(o =>
+      `<option value="${o.id}">${escHtml(o.company_name)}${o.inn ? ' (ИНН ' + escHtml(o.inn) + ')' : ''}</option>`
+    ).join('');
+    sel.value = keep;
+    group.style.display = '';
+  } else {
+    sel.innerHTML = placeholder;
     group.style.display = orgOnly ? '' : 'none';
   }
-  if (orgOnly) updatePricePreview();
+  // Организация сменилась без участия пользователя — цена, тип оплаты и объекты
+  // доставки должны пересчитаться под неё (как при ручном выборе).
+  if (sel.value !== before) {
+    updatePricePreview();
+    refreshPaymentRadios();
+    loadSavedObjects();
+  } else if (orgOnly) {
+    updatePricePreview();
+  }
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -8147,6 +8183,7 @@ async function doCreateOrder() {
 
   try {
     const order = await orderPost('/orders', body);
+    _orgSelectWanted = null; // следующая форма — с чистого листа
     if (order.status === 'awaiting_manager') {
       toast(`Заявка ${order.order_number} создана и отправлена менеджеру на согласование (объём > 3000 л)`);
     } else {
@@ -10002,10 +10039,27 @@ const NOTIF_TYPE_LABELS = {
   chat_new:            'Новый чат',
 };
 
+// Значок непрочитанных сообщений на «Чат» и быстрой кнопке чата обновляется и вне
+// вкладки «Чат» (жалоба 25.11.2026: на главной значок не загорался — список
+// диалогов, из которого он считается, грузился только при открытии чата).
+const CHAT_BADGE_POLL_MS = 20_000;
+let _chatBadgeTimer = null;
+async function refreshChatBadge() {
+  if (!localStorage.getItem('access_token') || document.hidden) return;
+  try { updateChatTabBadge(await chatGet('/conversations')); } catch { /* сеть — тихо */ }
+}
+function startChatBadgePoll() {
+  if (_chatBadgeTimer) clearInterval(_chatBadgeTimer);
+  refreshChatBadge();
+  _chatBadgeTimer = setInterval(refreshChatBadge, CHAT_BADGE_POLL_MS);
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshChatBadge(); });
+
 function initNotifications() {
   loadNotifications();
   connectNotifSSE();
   startCallPolling();
+  startChatBadgePoll();
   document.addEventListener('click', (e) => {
     if (!e.target.closest('.notif-bell-wrap')) {
       document.getElementById('notif-panel').classList.remove('open');
@@ -10145,6 +10199,8 @@ function connectNotifSSE() {
         toast(`${NOTIF_TYPE_LABELS[n.type] || n.type}: ${n.body}`, 'success', { onClick });
       });
       if (notifList.length > 50) notifList.length = 50;
+      // Пришло уведомление о сообщении — значок чата обновляем сразу, не ждём опроса
+      if (newOnes.some(n => n.type === 'chat_message')) refreshChatBadge();
       _lastSeenId = notifList[0]?.id ?? null;
       renderNotifPanel();
     } catch { /* сеть недоступна — тихо пропускаем */ }
@@ -10723,14 +10779,49 @@ async function openConversation(convId) {
   startChatPoll(convId);
 }
 
+// @pure:chat-stick
+// Окно чата «прилипает» к последнему сообщению (жалоба 25.11.2026: при входе в
+// диалог приходилось долго листать вниз). Прокрутка вниз сразу после отрисовки
+// не держалась: потом догружаются фото, панель закреплённых и состав группы —
+// высота растёт, а позиция остаётся прежней. Пока пользователь сам не ушёл
+// вверх, после каждого такого роста снова прокручиваем к низу.
+const CHAT_STICK_THRESHOLD_PX = 80;
+function chatIsNearBottom(scrollHeight, scrollTop, clientHeight) {
+  return scrollHeight - scrollTop - clientHeight <= CHAT_STICK_THRESHOLD_PX;
+}
+// @end:chat-stick
+
+let _chatStickBottom = true;
+let _chatStickInit = false;
+function _chatKeepBottom() {
+  const el = document.getElementById('chat-messages');
+  if (el && _chatStickBottom) el.scrollTop = el.scrollHeight;
+}
+function _initChatStick(el) {
+  if (_chatStickInit) return;
+  _chatStickInit = true;
+  el.addEventListener('scroll', () => {
+    _chatStickBottom = chatIsNearBottom(el.scrollHeight, el.scrollTop, el.clientHeight);
+  }, { passive: true });
+  // load у картинок не всплывает — ловим на фазе перехвата
+  el.addEventListener('load', _chatKeepBottom, true);
+  el.addEventListener('loadedmetadata', _chatKeepBottom, true);
+  if (window.ResizeObserver) new ResizeObserver(_chatKeepBottom).observe(el);
+}
+
 function renderMessages(msgs) {
   const el = document.getElementById('chat-messages');
   if (!msgs.length) {
     el.innerHTML = '<div class="empty-state" style="font-size:11px;padding:20px">Сообщений пока нет</div>';
     return;
   }
+  _initChatStick(el);
   el.innerHTML = msgs.map(m => msgHTML(m)).join('');
+  _chatStickBottom = true; // новый диалог открывается на последних сообщениях
   el.scrollTop = el.scrollHeight;
+  // Панель закреплённых и состав группы появляются чуть позже — дожимаем
+  requestAnimationFrame(_chatKeepBottom);
+  setTimeout(_chatKeepBottom, 400);
 }
 
 function msgHTML(m) {

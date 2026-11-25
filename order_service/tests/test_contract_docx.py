@@ -111,3 +111,34 @@ def test_docx_page_margins_match_sample():
     sec = _docx_doc().sections[0]
     assert (round(sec.left_margin.mm), round(sec.right_margin.mm)) == (20, 15)
     assert round(sec.top_margin.mm, 1) == 12.7
+
+
+# ── город и дата под номером договора (жалоба 25.11.2026) ─────────────────────
+# «Санкт-Петербург слева, дата справа — дата уезжает ближе к центру»: строка была
+# таблицей шириной «авто», которую просмотрщики на телефоне сжимали по тексту.
+
+def _city_date_paragraph(doc):
+    for p in doc.paragraphs:
+        if p.text.startswith("г. Санкт-Петербург"):
+            return p
+    raise AssertionError("нет строки «г. Санкт-Петербург … года»")
+
+
+def test_docx_city_left_date_right_by_right_tab_at_margin():
+    doc = _docx_doc()
+    p = _city_date_paragraph(doc)
+    assert "\t«02» ноября 2026 года" in p.text
+    sec = doc.sections[0]
+    text_width = sec.page_width - sec.left_margin - sec.right_margin
+    stops = list(p.paragraph_format.tab_stops)
+    assert len(stops) == 1
+    from docx.enum.text import WD_TAB_ALIGNMENT
+    assert stops[0].alignment == WD_TAB_ALIGNMENT.RIGHT
+    assert abs(stops[0].position - text_width) < 100  # EMU — у самого правого поля
+
+
+def test_docx_tables_have_fixed_width_not_auto():
+    xml = zipfile.ZipFile(io.BytesIO(
+        document_export.contract_docx(build_contract_export_ctx(_contract()))
+    )).read("word/document.xml").decode()
+    assert 'w:tblW w:type="auto"' not in xml

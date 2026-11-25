@@ -349,6 +349,15 @@ def _no_borders(table) -> None:
         borders.append(el)
     table._tbl.tblPr.append(borders)
     table.autofit = False
+    # Явная ширина таблицы = сумма колонок: при ширине «авто» просмотрщики на
+    # телефоне сжимают таблицу по тексту (жалоба 25.11.2026 про дату в договоре).
+    total = sum(int(c.get(qn("w:w"))) for c in table._tbl.tblGrid.findall(qn("w:gridCol")))
+    tbl_w = table._tbl.tblPr.find(qn("w:tblW"))
+    if tbl_w is None:
+        tbl_w = OxmlElement("w:tblW")
+        table._tbl.tblPr.append(tbl_w)
+    tbl_w.set(qn("w:type"), "dxa")
+    tbl_w.set(qn("w:w"), str(total))
 
 
 def _fill_cell(cell, lines: list[str], *, size=10, bold_first=False, width_cm=8.7) -> None:
@@ -376,17 +385,19 @@ def contract_docx(ctx: dict) -> bytes:
                         align=WD_ALIGN_PARAGRAPH.CENTER, space_after=0)
     _contract_paragraph(d, f'№ {ctx.get("contract_number","")}', size=13, bold=True,
                         align=WD_ALIGN_PARAGRAPH.CENTER, space_after=8)
-    # Город слева, дата справа — таблица без рамок вместо табуляции
-    date_tbl = d.add_table(rows=1, cols=2)
-    _no_borders(date_tbl)
-    _fill_cell(date_tbl.rows[0].cells[0], [f'г. {ctx.get("city","Санкт-Петербург")}'], size=11)
-    _fill_cell(
-        date_tbl.rows[0].cells[1],
-        [f'«{ctx.get("signed_day","")}» {ctx.get("signed_month_ru","")} {ctx.get("signed_year","")} года'],
-        size=11,
-    )
-    date_tbl.rows[0].cells[1].paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.RIGHT
-    _contract_paragraph(d, "", space_after=4)
+    # Город слева, дата прижата к правому полю — одной строкой с табуляцией по
+    # правому краю. Таблица без рамок (как было) имела ширину «авто»: Word её
+    # растягивал, а просмотрщики на телефоне сжимали по тексту, и дата уезжала
+    # к центру (жалоба 25.11.2026). Правая табуляция у поля держится везде.
+    from docx.enum.text import WD_TAB_ALIGNMENT
+    text_width = sec.page_width - sec.left_margin - sec.right_margin
+    city_date = d.add_paragraph()
+    city_date.paragraph_format.space_after = Pt(8)
+    city_date.paragraph_format.tab_stops.add_tab_stop(text_width, WD_TAB_ALIGNMENT.RIGHT)
+    _force_font(city_date.add_run(
+        f'г. {ctx.get("city","Санкт-Петербург")}\t'
+        f'«{ctx.get("signed_day","")}» {ctx.get("signed_month_ru","")} {ctx.get("signed_year","")} года'
+    ), 11)
 
     seller = ctx.get("seller") or {}
     buyer = ctx.get("buyer") or {}
