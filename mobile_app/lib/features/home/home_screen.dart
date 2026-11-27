@@ -9,6 +9,7 @@ import '../auth/auth_repository.dart';
 import '../auth/login_screen.dart';
 import '../calls/callkit_service.dart';
 import '../calls/incoming_call_watcher.dart';
+import '../chat/chat_unread.dart';
 import '../chat/conversations_screen.dart';
 import '../clients/clients_screen.dart';
 import '../finance/finance_screen.dart';
@@ -154,12 +155,20 @@ class _HomeScreenState extends State<HomeScreen> {
   _Dest _dest = _Dest.orders;
   CurrentUser? _user;
   int _unread = 0;
+  final _chatUnread = ChatUnreadPoller();
 
   @override
   void initState() {
     super.initState();
     _loadUser();
     _refreshUnread();
+    _chatUnread.start();
+  }
+
+  @override
+  void dispose() {
+    _chatUnread.dispose();
+    super.dispose();
   }
 
   Future<void> _refreshUnread() async {
@@ -297,6 +306,22 @@ class _HomeScreenState extends State<HomeScreen> {
       appBar: AppBar(
         title: Text(_appBarTitle),
         actions: [
+          // Быстрый переход в чат со счётчиком непрочитанных (как на вебе).
+          ValueListenableBuilder<int>(
+            valueListenable: _chatUnread,
+            builder: (context, count, _) => IconButton(
+              icon: Badge(
+                isLabelVisible: count > 0,
+                label: Text('$count'),
+                child: const Icon(Icons.chat_bubble_outline),
+              ),
+              tooltip: 'Чат',
+              onPressed: () {
+                setState(() => _dest = _Dest.chat);
+                _chatUnread.refresh();
+              },
+            ),
+          ),
           // Theme toggle
           IconButton(
             icon: Icon(brightness == Brightness.dark
@@ -329,12 +354,16 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
         ],
       ),
-      drawer: _AppDrawer(
-        user: user,
-        selected: _dest,
-        unread: _unread,
-        onSelect: _select,
-        onLogout: _logout,
+      drawer: ValueListenableBuilder<int>(
+        valueListenable: _chatUnread,
+        builder: (context, chatUnread, _) => _AppDrawer(
+          user: user,
+          selected: _dest,
+          unread: _unread,
+          chatUnread: chatUnread,
+          onSelect: _select,
+          onLogout: _logout,
+        ),
       ),
       body: _buildBody(),
     );
@@ -349,6 +378,7 @@ class _AppDrawer extends StatelessWidget {
     required this.user,
     required this.selected,
     required this.unread,
+    required this.chatUnread,
     required this.onSelect,
     required this.onLogout,
   });
@@ -356,6 +386,7 @@ class _AppDrawer extends StatelessWidget {
   final CurrentUser? user;
   final _Dest selected;
   final int unread;
+  final int chatUnread;
   final void Function(_Dest) onSelect;
   final VoidCallback onLogout;
 
@@ -409,7 +440,11 @@ class _AppDrawer extends StatelessWidget {
                     .map((d) => _DrawerTile(
                           dest: d,
                           isSelected: d == selected,
-                          unread: d == _Dest.notifications ? unread : 0,
+                          unread: switch (d) {
+                            _Dest.notifications => unread,
+                            _Dest.chat => chatUnread,
+                            _ => 0,
+                          },
                           onTap: () => onSelect(d),
                           colors: colors,
                           role: role,
@@ -461,7 +496,7 @@ class _DrawerTile extends StatelessWidget {
         : Colors.transparent;
 
     Widget icon = Icon(_destIcon(dest), color: iconColor);
-    if (dest == _Dest.notifications && unread > 0) {
+    if (unread > 0) {
       icon = Badge(label: Text('$unread'), child: icon);
     }
 

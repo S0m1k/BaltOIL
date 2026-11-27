@@ -25,6 +25,7 @@ class Organization {
     this.creditAllowed = false,
     this.creditLimit,
     this.tariffId,
+    this.managerComment,
   });
 
   final String id;
@@ -46,6 +47,9 @@ class Organization {
   final bool creditAllowed;
   final double? creditLimit;
   final String? tariffId;
+
+  /// Заметка сотрудников рядом с названием; клиенту сервер её не отдаёт.
+  final String? managerComment;
 
   factory Organization.fromJson(Map<String, dynamic> json) => Organization(
     id: (json['id'] as Object).toString(),
@@ -69,6 +73,7 @@ class Organization {
         ? null
         : double.tryParse(json['credit_limit'].toString()),
     tariffId: json['tariff_id']?.toString(),
+    managerComment: json['manager_comment'] as String?,
   );
 }
 
@@ -95,6 +100,26 @@ class InnLookup {
     legalAddress: json['legal_address'] as String?,
     directorName: json['director_name'] as String?,
   );
+}
+
+/// Файл организации (OrganizationFileResponse).
+class OrganizationFile {
+  const OrganizationFile({
+    required this.id,
+    required this.filename,
+    required this.size,
+  });
+
+  final String id;
+  final String filename;
+  final int size;
+
+  factory OrganizationFile.fromJson(Map<String, dynamic> json) =>
+      OrganizationFile(
+        id: (json['id'] as Object).toString(),
+        filename: (json['filename'] ?? 'file') as String,
+        size: (json['size'] ?? 0) as int,
+      );
 }
 
 /// Участник организации (OrganizationMemberResponse).
@@ -211,6 +236,41 @@ class OrganizationsRepository {
       },
     );
     return Organization.fromJson(resp.data as Map<String, dynamic>);
+  }
+
+  /// Комментарий менеджера (CRM-62) — только сотрудники.
+  Future<void> setManagerComment(String orgId, String? comment) async {
+    await _dio.put(
+      '$_base/organizations/$orgId/manager-comment',
+      data: {'comment': comment},
+    );
+  }
+
+  /// Файлы организации (CRM-63).
+  Future<List<OrganizationFile>> files(String orgId) async {
+    final resp = await _dio.get('$_base/organizations/$orgId/files');
+    return (resp.data as List)
+        .map((e) => OrganizationFile.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<void> uploadFile(String orgId, MultipartFile file) async {
+    await _dio.post(
+      '$_base/organizations/$orgId/files',
+      data: FormData.fromMap({'file': file}),
+      options: Options(sendTimeout: const Duration(minutes: 2)),
+    );
+  }
+
+  Future<void> downloadFile(String orgId, String fileId, String path) async {
+    await _dio.download(
+      '$_base/organizations/$orgId/files/$fileId/download',
+      path,
+    );
+  }
+
+  Future<void> deleteFile(String orgId, String fileId) async {
+    await _dio.delete('$_base/organizations/$orgId/files/$fileId');
   }
 
   /// Архивировать организацию (owner/admin, веб archiveOrg).

@@ -64,6 +64,9 @@ class UserBrief {
       };
 }
 
+/// Максимум, который принимает GET /users.
+const kUserListLimit = 200;
+
 class AuthRepository {
   AuthRepository._();
   static final AuthRepository instance = AuthRepository._();
@@ -86,8 +89,12 @@ class AuthRepository {
   }
 
   /// Список пользователей по роли (client/driver/...) — для форм менеджера.
+  /// Без limit сервер отдаёт только первые 50 по алфавиту; 200 — как веб.
   Future<List<UserBrief>> listByRole(String role) async {
-    final resp = await _dio.get('$_base/users', queryParameters: {'role': role});
+    final resp = await _dio.get(
+      '$_base/users',
+      queryParameters: {'role': role, 'limit': kUserListLimit},
+    );
     final data = resp.data as List<dynamic>;
     return data
         .map((e) => UserBrief.fromJson(e as Map<String, dynamic>))

@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 
 import '../../core/api_client.dart';
+import '../../core/theme.dart';
 import '../auth/auth_repository.dart';
 import '../contracts/contract_sheet.dart';
 import '../tariffs/tariffs_repository.dart';
+import 'org_files_sheet.dart';
 import 'organizations_repository.dart';
 
 /// Организации — «Мои организации» у клиента, «Организации» у staff
@@ -59,6 +61,15 @@ class _OrganizationsScreenState extends State<OrganizationsScreen> {
       showDragHandle: true,
       isScrollControlled: true,
       builder: (_) => ContractSheet(orgId: org.id, isStaff: _isStaff),
+    );
+  }
+
+  void _openFiles(Organization org) {
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (_) => OrgFilesSheet(org: org),
     );
   }
 
@@ -224,6 +235,7 @@ class _OrganizationsScreenState extends State<OrganizationsScreen> {
     final bik = TextEditingController(text: o.bik ?? '');
     final account = TextEditingController(text: o.bankAccount ?? '');
     final email = TextEditingController(text: o.billingEmail ?? '');
+    final comment = TextEditingController(text: o.managerComment ?? '');
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -261,6 +273,17 @@ class _OrganizationsScreenState extends State<OrganizationsScreen> {
                     labelText: 'Email для счетов',
                   ),
                 ),
+                if (_isStaff)
+                  TextField(
+                    controller: comment,
+                    maxLines: 3,
+                    minLines: 1,
+                    maxLength: 2000,
+                    decoration: const InputDecoration(
+                      labelText: 'Комментарий менеджера',
+                      helperText: 'Виден только сотрудникам',
+                    ),
+                  ),
               ],
             ),
           ),
@@ -288,6 +311,13 @@ class _OrganizationsScreenState extends State<OrganizationsScreen> {
         'bank_account': orNull(account),
         'billing_email': orNull(email),
       });
+      // Комментарий (CRM-62) — отдельным запросом, только сотрудники.
+      if (_isStaff && orNull(comment) != o.managerComment) {
+        await OrganizationsRepository.instance.setManagerComment(
+          o.id,
+          orNull(comment),
+        );
+      }
       _load();
     } on Object catch (e) {
       _err(e);
@@ -513,6 +543,7 @@ class _OrganizationsScreenState extends State<OrganizationsScreen> {
                     onMembers: () => _openMembers(orgs[i]),
                     onContract: () => _openContract(orgs[i]),
                     onEdit: () => _editOrg(orgs[i]),
+                    onFiles: _isStaff ? () => _openFiles(orgs[i]) : null,
                     onCommercial: _isAdmin ? () => _commercial(orgs[i]) : null,
                     onArchive: () => _archive(orgs[i]),
                   ),
@@ -536,6 +567,7 @@ class _OrgCard extends StatelessWidget {
     required this.onEdit,
     required this.onArchive,
     this.onCommercial,
+    this.onFiles,
   });
 
   final Organization org;
@@ -546,6 +578,7 @@ class _OrgCard extends StatelessWidget {
   final VoidCallback onEdit;
   final VoidCallback onArchive;
   final VoidCallback? onCommercial;
+  final VoidCallback? onFiles;
 
   @override
   Widget build(BuildContext context) {
@@ -581,6 +614,17 @@ class _OrgCard extends StatelessWidget {
                 ),
               ],
             ),
+            // Комментарий менеджера рядом с названием (CRM-62).
+            if (isStaff && (org.managerComment?.isNotEmpty ?? false))
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(
+                  '— ${org.managerComment}',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: context.colors.primary,
+                  ),
+                ),
+              ),
             if (req.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 2),
@@ -630,6 +674,15 @@ class _OrgCard extends StatelessWidget {
                   ),
                   child: const Text('Реквизиты'),
                 ),
+                // Файлы с реквизитами — сотрудники (CRM-63)
+                if (onFiles != null)
+                  OutlinedButton(
+                    onPressed: onFiles,
+                    style: OutlinedButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    child: const Text('Файлы'),
+                  ),
                 // Тариф/кредит — только admin (веб submitOrgCommercial)
                 if (onCommercial != null)
                   OutlinedButton(

@@ -5,6 +5,7 @@ import '../../core/api_client.dart';
 import '../../core/app_config.dart';
 import '../../core/outbox_db.dart';
 import '../../core/sync_service.dart';
+import 'order_list_rules.dart';
 import 'order_models.dart';
 
 /// Полдень UTC выбранного календарного дня (без сдвига через таймзоны).
@@ -24,10 +25,11 @@ class OrdersRepository {
   Dio get _dio => ApiClient.instance.dio;
   String get _base => AppConfig.orderBase;
 
-  Future<List<Order>> list({int offset = 0, int limit = 50}) async {
+  /// [status] — вкладка списка, [search] — поиск по всем статусам (CRM-57).
+  Future<List<Order>> list({String? status, String? search}) async {
     final resp = await _dio.get(
       '$_base/orders',
-      queryParameters: {'offset': offset, 'limit': limit},
+      queryParameters: orderListQuery(status: status, search: search),
     );
     return (resp.data as List)
         .map((e) => Order.fromJson(e as Map<String, dynamic>))
@@ -45,6 +47,14 @@ class OrdersRepository {
   Future<OrderDetail> getDetail(String orderId) async {
     final resp = await _dio.get('$_base/orders/$orderId');
     return OrderDetail.fromJson(resp.data as Map<String, dynamic>);
+  }
+
+  /// CRM-44: кто что делал с заявкой — только для админа.
+  Future<List<OrderAuditEntry>> audit(String orderId) async {
+    final resp = await _dio.get('$_base/orders/$orderId/audit');
+    return (resp.data as List)
+        .map((e) => OrderAuditEntry.fromJson(e as Map<String, dynamic>))
+        .toList();
   }
 
   /// Список документов по заявке (staff: manager/admin; client тоже видит).

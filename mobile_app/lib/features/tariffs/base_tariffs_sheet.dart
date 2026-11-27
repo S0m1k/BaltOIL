@@ -29,10 +29,11 @@ class _BaseTariffsSheet extends StatelessWidget {
   const _BaseTariffsSheet();
 
   String _price(Tariff? t, String code) {
-    final fp = t?.fuelPrices
+    final price = t?.visiblePrices
         .where((p) => p.fuelType.toLowerCase() == code.toLowerCase())
-        .firstOrNull;
-    return fp != null ? '${fp.pricePerLiter.toStringAsFixed(2)} ₽/л' : '—';
+        .firstOrNull
+        ?.pricePerLiter;
+    return price != null ? '${price.toStringAsFixed(2)} ₽/л' : '—';
   }
 
   String _delivery(Tariff? t) =>
@@ -79,8 +80,8 @@ class _BaseTariffsSheet extends StatelessWidget {
           }
           // Все виды топлива, встречающиеся в обоих тарифах.
           final codes = <String>{
-            ...?ind?.fuelPrices.map((p) => p.fuelType),
-            ...?com?.fuelPrices.map((p) => p.fuelType),
+            ...?ind?.visiblePrices.map((p) => p.fuelType),
+            ...?com?.visiblePrices.map((p) => p.fuelType),
           }.toList();
           return SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),

@@ -8,6 +8,7 @@ import '../transport/transport_create_screen.dart';
 import 'order_create_screen.dart';
 import 'order_detail_screen.dart';
 import 'order_models.dart';
+import 'order_search_field.dart';
 import 'orders_repository.dart';
 
 // Web sub-tab order: Все / Новые / На согласовании / Ждут доставки /
@@ -43,11 +44,14 @@ class _OrdersScreenState extends State<OrdersScreen> {
   /// null = «Все».
   String? _selectedStatus;
 
+  /// Активный поиск (CRM-57); null — обычный список по вкладке.
+  String? _search;
+
   @override
   void initState() {
     super.initState();
     _user = widget.user;
-    _future = OrdersRepository.instance.list();
+    _future = _fetch();
     // Прогреваем кэш подписей топлива, чтобы списки показывали «ДТ-Л К5»,
     // а не diesel_summer. Ошибка не критична — останутся фолбэк-подписи.
     OrdersRepository.instance.fuelTypes().catchError((_) => <FuelType>[]);
@@ -58,12 +62,32 @@ class _OrdersScreenState extends State<OrdersScreen> {
     }
   }
 
+  Future<List<Order>> _fetch() =>
+      OrdersRepository.instance.list(status: _selectedStatus, search: _search);
+
+  /// FutureBuilder показывает только последний запрос, поэтому опоздавший
+  /// ответ на предыдущий поиск экран не перерисует.
   Future<void> _reload() async {
-    final future = OrdersRepository.instance.list();
+    final future = _fetch();
     setState(() {
       _future = future;
     });
     await future;
+  }
+
+  /// Ошибку запроса показывает сам FutureBuilder — здесь она не нужна.
+  void _refresh() {
+    _reload().catchError((_) {});
+  }
+
+  void _onSearch(String? search) {
+    _search = search;
+    _refresh();
+  }
+
+  void _selectStatus(String? status) {
+    _selectedStatus = status;
+    _refresh();
   }
 
   Future<void> _create() async {
@@ -73,7 +97,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
     final created = await Navigator.of(context).push<bool>(
       MaterialPageRoute(builder: (_) => OrderCreateScreen(user: user!)),
     );
-    if (created == true) _reload();
+    if (created == true) _refresh();
   }
 
   /// Перевозку заводят менеджер и админ (ТЗ 09.2026) — как кнопка
@@ -85,7 +109,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
     final created = await Navigator.of(context).push<bool>(
       MaterialPageRoute(builder: (_) => TransportCreateScreen(user: user!)),
     );
-    if (created == true) _reload();
+    if (created == true) _refresh();
   }
 
   bool _isStaffRole() =>
@@ -98,11 +122,6 @@ class _OrdersScreenState extends State<OrdersScreen> {
     return _kFilterTabs
         .where((t) => t.status != 'awaiting_manager')
         .toList();
-  }
-
-  List<Order> _applyFilter(List<Order> orders) {
-    if (_selectedStatus == null) return orders;
-    return orders.where((o) => o.status == _selectedStatus).toList();
   }
 
   /// Кнопки создания: клиенту — «Заявка», staff — ещё и «Перевозка».
@@ -170,13 +189,16 @@ class _OrdersScreenState extends State<OrdersScreen> {
                 ),
               ),
             ),
+          OrderSearchField(onChanged: _onSearch),
           // ── Status filter row ──────────────────────────────────────────
-          _StatusFilterRow(
-            tabs: tabs,
-            selectedStatus: _selectedStatus,
-            colors: colors,
-            onSelected: (status) => setState(() => _selectedStatus = status),
-          ),
+          // Во время поиска вкладки не действуют: ищем по всем статусам.
+          if (_search == null)
+            _StatusFilterRow(
+              tabs: tabs,
+              selectedStatus: _selectedStatus,
+              colors: colors,
+              onSelected: _selectStatus,
+            ),
           // ── Orders list ───────────────────────────────────────────────
           Expanded(
             child: RefreshIndicator(
@@ -192,16 +214,16 @@ class _OrdersScreenState extends State<OrdersScreen> {
                         message: apiErrorMessage(snap.error!),
                         onRetry: _reload);
                   }
-                  final allOrders = snap.data ?? const [];
-                  final orders = _applyFilter(allOrders);
+                  final orders = snap.data ?? const [];
 
                   if (orders.isEmpty) {
-                    final isEmpty = allOrders.isEmpty;
                     return ListView(children: [
                       const SizedBox(height: 120),
                       Center(
                         child: Text(
-                          isEmpty
+                          _search != null
+                              ? 'Ничего не найдено'
+                              : _selectedStatus == null
                               ? 'Заявок пока нет'
                               : 'Нет заявок с таким статусом',
                           style: TextStyle(color: colors.text2),
@@ -297,6 +319,27 @@ class _OrderTile extends StatelessWidget {
     return hex != null ? Color(hex) : Theme.of(context).colorScheme.primary;
   }
 
+  bool get _showTtn =>
+      (user?.role == 'manager' || user?.role == 'admin') &&
+      order.ttnNumber != null;
+
+  /// Как на вебе (d29807a): имя организации/клиента жирным перед адресом.
+  Widget _buyerLine() => order.buyerName == null
+      ? Text(order.addressLabel, maxLines: 1, overflow: TextOverflow.ellipsis)
+      : Text.rich(
+          TextSpan(
+            children: [
+              TextSpan(
+                text: order.buyerName,
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              TextSpan(text: ' · ${order.addressLabel}'),
+            ],
+          ),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        );
+
   @override
   Widget build(BuildContext context) {
     final amount = order.expectedAmount;
@@ -311,21 +354,21 @@ class _OrderTile extends StatelessWidget {
               ),
       title: Text('№${order.orderNumber} — ${FuelCatalog.label(order.fuelType)}, '
           '${order.volumeRequested.toStringAsFixed(0)} л'),
-      // Как на вебе (d29807a): имя организации/клиента жирным перед адресом.
-      subtitle: order.buyerName == null
-          ? Text(order.addressLabel,
-              maxLines: 1, overflow: TextOverflow.ellipsis)
-          : Text.rich(
-              TextSpan(children: [
-                TextSpan(
-                  text: order.buyerName,
-                  style: const TextStyle(fontWeight: FontWeight.w600),
+      // Номер ТТН под номером заявки у сотрудников (правка 09.11.2026): по нему
+      // бухгалтер сверяет хронологию отгрузок.
+      isThreeLine: _showTtn,
+      subtitle: _showTtn
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'ТТН ${order.ttnNumber}',
+                  style: Theme.of(context).textTheme.bodySmall,
                 ),
-                TextSpan(text: ' · ${order.addressLabel}'),
-              ]),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
+                _buyerLine(),
+              ],
+            )
+          : _buyerLine(),
       trailing: Column(
         crossAxisAlignment: CrossAxisAlignment.end,
         mainAxisAlignment: MainAxisAlignment.center,

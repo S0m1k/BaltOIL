@@ -8,7 +8,9 @@ import '../common/copyable_phone.dart';
 import '../organizations/organizations_repository.dart';
 import 'delivery_dialog.dart';
 import 'order_create_screen.dart';
+import 'order_audit_section.dart';
 import 'order_edit_rules.dart';
+import 'order_list_rules.dart';
 import '../transport/transport_create_screen.dart';
 import '../transport/transport_delivery_dialog.dart';
 import '../transport/transport_models.dart';
@@ -661,7 +663,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   Future<void> _recordPaymentManager(OrderDetail order) async {
     final debtAmount = order.debtAmount;
     final amountCtrl = TextEditingController(
-      text: debtAmount.toStringAsFixed(0),
+      text: paymentAmountPrefill(debtAmount),
     );
     String method = 'cash';
     const methodLabels = {
@@ -920,6 +922,11 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
           _buildActionBar(context, order, c),
           const SizedBox(height: 16),
           _buildTimeline(context, order, c),
+          // CRM-44: поимённый журнал действий — только админу.
+          if (widget.user.role == 'admin') ...[
+            const SizedBox(height: 16),
+            OrderAuditSection(orderId: order.id, revision: order),
+          ],
           if (_docsAllowed(order)) ...[
             const SizedBox(height: 16),
             _buildDocuments(context, order, c),
@@ -1692,12 +1699,14 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
           ),
         );
       }
-      final ps = order.paymentStatus;
-      final isPaid = ps == 'paid' || ps == 'overpaid';
-      if (s != 'cancelled' && !isPaid) {
+      // CRM-61: кнопка не пропадает после первой оплаты.
+      if (canRecordPayment(s)) {
         btns.add(
           _ActionBtn(
-            label: 'Зафиксировать оплату',
+            label: recordPaymentLabel(
+              paidTotal: order.paidTotal,
+              paymentStatus: order.paymentStatus,
+            ),
             icon: Icons.account_balance_wallet_outlined,
             color: c.green,
             onTap: _busy ? null : () => _recordPaymentManager(order),

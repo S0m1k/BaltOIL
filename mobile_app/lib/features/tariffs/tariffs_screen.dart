@@ -4,6 +4,8 @@ import '../../core/api_client.dart';
 import '../../core/theme.dart';
 import '../auth/auth_repository.dart';
 import '../orders/order_models.dart';
+import 'tariff_formula.dart';
+import 'tariff_formula_dialog.dart';
 import 'tariffs_repository.dart';
 
 // ---------------------------------------------------------------------------
@@ -24,6 +26,13 @@ class _TariffsScreenState extends State<TariffsScreen> {
   bool _includeArchived = false;
 
   bool get _isAdmin => widget.user.role == 'admin';
+  bool get _isStaff => _isAdmin || widget.user.role == 'manager';
+
+  /// Выбранные галочками тарифы для общей формулы (CRM-60).
+  final Set<String> _selected = {};
+
+  /// Последний загруженный список — из него берётся базовый тариф.
+  List<Tariff> _tariffs = const [];
 
   @override
   void initState() {
@@ -41,7 +50,97 @@ class _TariffsScreenState extends State<TariffsScreen> {
     await f;
   }
 
+  /// «= базовый»: цены тарифа берутся из базового один в один.
+  Future<void> _equalToBase(Tariff tariff) async {
+    final base = baseTariffFor(tariff, _tariffs);
+    if (base == null) {
+      _showSnack('Базовый тариф не настроен', isError: true);
+      return;
+    }
+    final ok = await _confirm(
+      title: '= базовый',
+      message:
+          'Тариф «${tariff.name}» будет брать цены из «${base.name}» один в '
+          'один. Свои цены и наценка этого тарифа перестанут действовать.',
+      action: 'Применить',
+    );
+    if (!ok) return;
+    try {
+      await TariffsRepository.instance.applyFormula(
+        tariff,
+        TariffFormula(baseTariffId: base.id, type: 'equal'),
+      );
+      if (!mounted) return;
+      _showSnack('«${tariff.name}» = «${base.name}»');
+      await _reload();
+    } on Exception catch (e) {
+      if (!mounted) return;
+      _showSnack(apiErrorMessage(e), isError: true);
+    }
+  }
+
+  Future<void> _bulkFormula() async {
+    final picked = _tariffs.where((t) => _selected.contains(t.id)).toList();
+    if (picked.isEmpty) return;
+    final formula = await showTariffFormulaDialog(
+      context,
+      targets: picked,
+      all: _tariffs,
+    );
+    if (formula == null || !mounted) return;
+    final failed = <String>[];
+    for (final t in picked) {
+      try {
+        await TariffsRepository.instance.applyFormula(t, formula);
+      } on Exception catch (e) {
+        failed.add('${t.name}: ${apiErrorMessage(e)}');
+      }
+    }
+    if (!mounted) return;
+    setState(_selected.clear);
+    _showSnack(
+      failed.isEmpty
+          ? 'Готово: обновлено тарифов — ${picked.length}'
+          : 'Не удалось: ${failed.join('; ')}',
+      isError: failed.isNotEmpty,
+    );
+    await _reload();
+  }
+
+  Future<bool> _confirm({
+    required String title,
+    required String message,
+    required String action,
+  }) async {
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: Text(message),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Отмена'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(action),
+          ),
+        ],
+      ),
+    );
+    return result == true;
+  }
+
   Future<void> _setDefault(Tariff tariff) async {
+    final ok = await _confirm(
+      title: 'Сделать базовым для всех?',
+      message:
+          'Тариф «${tariff.name}» станет базовым для всех клиентов этого типа. '
+          'Для цены «как у базового» есть кнопка «= базовый».',
+      action: 'Сделать базовым',
+    );
+    if (!ok) return;
     try {
       await TariffsRepository.instance.setDefault(tariff.id);
       if (!mounted) return;
@@ -149,6 +248,12 @@ class _TariffsScreenState extends State<TariffsScreen> {
           ),
         ),
         Divider(height: 1, color: colors.border),
+        if (_selected.isNotEmpty)
+          TariffBulkBar(
+            count: _selected.length,
+            onApply: _bulkFormula,
+            onClear: () => setState(_selected.clear),
+          ),
         // List
         Expanded(
           child: RefreshIndicator(
@@ -165,7 +270,8 @@ class _TariffsScreenState extends State<TariffsScreen> {
                     onRetry: _reload,
                   );
                 }
-                final tariffs = snap.data ?? const [];
+                final tariffs = snap.data ?? const <Tariff>[];
+                _tariffs = tariffs;
                 if (tariffs.isEmpty) {
                   return ListView(
                     children: const [
@@ -181,6 +287,14 @@ class _TariffsScreenState extends State<TariffsScreen> {
                   itemBuilder: (context, i) => _TariffCard(
                     tariff: tariffs[i],
                     isAdmin: _isAdmin,
+                    isStaff: _isStaff,
+                    isSelected: _selected.contains(tariffs[i].id),
+                    onSelected: (v) => setState(
+                      () => v
+                          ? _selected.add(tariffs[i].id)
+                          : _selected.remove(tariffs[i].id),
+                    ),
+                    onEqualToBase: () => _equalToBase(tariffs[i]),
                     onSetDefault: () => _setDefault(tariffs[i]),
                     onArchive: () => _archive(tariffs[i]),
                   ),
@@ -238,19 +352,28 @@ class _TariffCard extends StatelessWidget {
   const _TariffCard({
     required this.tariff,
     required this.isAdmin,
+    required this.isStaff,
+    required this.isSelected,
+    required this.onSelected,
+    required this.onEqualToBase,
     required this.onSetDefault,
     required this.onArchive,
   });
 
   final Tariff tariff;
   final bool isAdmin;
+  final bool isStaff;
+  final bool isSelected;
+  final ValueChanged<bool> onSelected;
+  final VoidCallback onEqualToBase;
   final VoidCallback onSetDefault;
   final VoidCallback onArchive;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final isStaff = isAdmin; // manager is read-only; only admin triggers actions
+    final editable = !tariff.isDefault && !tariff.isArchived;
+    final formula = tariffFormulaLabel(tariff);
 
     return Container(
       decoration: BoxDecoration(
@@ -268,6 +391,12 @@ class _TariffCard extends StatelessWidget {
           // Header: name + badges + action buttons
           Row(
             children: [
+              if (isStaff && editable)
+                Checkbox(
+                  value: isSelected,
+                  visualDensity: VisualDensity.compact,
+                  onChanged: (v) => onSelected(v ?? false),
+                ),
               Expanded(
                 child: Text(
                   tariff.name,
@@ -303,12 +432,22 @@ class _TariffCard extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 10),
+          if (formula.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                'Формула: $formula',
+                style: TextStyle(fontSize: 12, color: colors.text2),
+              ),
+            ),
           // Fuel prices
-          if (tariff.fuelPrices.isNotEmpty)
+          if (tariff.visiblePrices.isNotEmpty)
             Wrap(
               spacing: 8,
               runSpacing: 6,
-              children: tariff.fuelPrices.map((fp) => _FuelPriceChip(fp)).toList(),
+              children: tariff.visiblePrices
+                  .map((fp) => _FuelPriceChip(fp))
+                  .toList(),
             ),
           // Delivery cost
           const SizedBox(height: 6),
@@ -324,24 +463,37 @@ class _TariffCard extends StatelessWidget {
               style: TextStyle(fontSize: 12, color: colors.text3),
             ),
           ],
-          // Admin action buttons
-          if (isStaff && !tariff.isArchived) ...[
+          // «= базовый» — сотрудникам; архив и смена базового — админу.
+          if (isStaff && editable) ...[
             const SizedBox(height: 12),
             Row(
               children: [
-                if (!tariff.isDefault)
-                  _ActionButton(
-                    label: 'Сделать базовым',
-                    onTap: onSetDefault,
-                    color: colors.accent,
-                  ),
-                if (!tariff.isDefault) const SizedBox(width: 8),
-                if (!tariff.isDefault)
+                _ActionButton(
+                  label: '= базовый',
+                  onTap: onEqualToBase,
+                  color: colors.accent,
+                ),
+                if (isAdmin) ...[
+                  const SizedBox(width: 8),
                   _ActionButton(
                     label: 'Архивировать',
                     onTap: onArchive,
                     color: colors.red,
                   ),
+                  const Spacer(),
+                  // Смена базового тарифа системы — в меню, чтобы не нажать
+                  // случайно вместо «= базовый».
+                  if (tariff.baseTariffId == null)
+                    PopupMenuButton<void>(
+                      tooltip: 'Ещё',
+                      itemBuilder: (_) => [
+                        PopupMenuItem<void>(
+                          onTap: onSetDefault,
+                          child: const Text('Сделать базовым для всех'),
+                        ),
+                      ],
+                    ),
+                ],
               ],
             ),
           ],
@@ -391,7 +543,7 @@ class _FuelPriceChip extends StatelessWidget {
           ),
           const SizedBox(width: 6),
           Text(
-            '${fp.pricePerLiter.toStringAsFixed(2)} ₽/л',
+            '${fp.pricePerLiter!.toStringAsFixed(2)} ₽/л',
             style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w600,

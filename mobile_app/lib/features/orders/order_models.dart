@@ -21,6 +21,7 @@ class Order {
     this.shipmentAllowed = true,
     this.shipmentOverride,
     this.driverCommentAckAt,
+    this.ttnNumber,
   });
 
   final String id;
@@ -57,6 +58,9 @@ class Order {
 
   /// Когда водитель подтвердил комментарий к заявке (null — ещё нет).
   final DateTime? driverCommentAckAt;
+
+  /// Номер ТТН — выдаётся при первой отгрузке, виден сотрудникам.
+  final String? ttnNumber;
 
   bool get isIndividual => orderKind == 'individual';
 
@@ -102,6 +106,7 @@ class Order {
     driverCommentAckAt: json['driver_comment_ack_at'] == null
         ? null
         : DateTime.tryParse(json['driver_comment_ack_at'] as String),
+    ttnNumber: json['ttn_number'] as String?,
   );
 }
 
@@ -156,13 +161,13 @@ class OrderDetail extends Order {
     super.shipmentAllowed,
     super.shipmentOverride,
     super.driverCommentAckAt,
+    super.ttnNumber,
     this.clientId,
     this.managerId,
     this.organizationId,
     this.volumeDelivered,
     this.contactPersonName,
     this.contactPersonPhone,
-    this.ttnNumber,
     this.paymentType,
     this.rejectionReason,
     this.deliveryZoneName,
@@ -181,7 +186,6 @@ class OrderDetail extends Order {
   final double? volumeDelivered;
   final String? contactPersonName;
   final String? contactPersonPhone;
-  final String? ttnNumber;
   final String? paymentType; // on_delivery | prepaid | trade_credit | ...
   final String? rejectionReason;
   final String? deliveryZoneName;
@@ -250,6 +254,29 @@ class OrderDetail extends Order {
         .map((e) => e as String)
         .toList(),
   );
+}
+
+/// Запись журнала действий по заявке (CRM-44, GET /orders/{id}/audit, только
+/// админ). `message` — готовая русская формулировка с сервера.
+class OrderAuditEntry {
+  const OrderAuditEntry({
+    required this.message,
+    this.actorRole,
+    this.createdAt,
+  });
+
+  final String message;
+  final String? actorRole;
+  final DateTime? createdAt;
+
+  factory OrderAuditEntry.fromJson(Map<String, dynamic> json) =>
+      OrderAuditEntry(
+        message: (json['message'] ?? '') as String,
+        actorRole: json['actor_role'] as String?,
+        createdAt: json['created_at'] == null
+            ? null
+            : DateTime.tryParse(json['created_at'] as String),
+      );
 }
 
 /// Запись журнала смены статуса (OrderStatusLogResponse).

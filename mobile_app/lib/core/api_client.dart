@@ -65,7 +65,7 @@ class ApiClient {
           if (sentGen != null && sentGen != currentGen) {
             final token = await TokenStorage.instance.accessToken;
             if (token == null) return handler.next(error);
-            final opts = error.requestOptions
+            final opts = _forRetry(error.requestOptions)
               ..extra['retried'] = true
               ..extra['authGen'] = currentGen
               ..headers['Authorization'] = 'Bearer $token';
@@ -82,7 +82,7 @@ class ApiClient {
             // (Dio 5.9): полагаться на это в повторе после refresh не хочется —
             // смена поведения пакета тихо вернула бы 401 в цикл.
             final token = await TokenStorage.instance.accessToken;
-            final opts = error.requestOptions
+            final opts = _forRetry(error.requestOptions)
               ..extra['retried'] = true
               ..extra['authGen'] = TokenStorage.instance.generation;
             if (token != null) {
@@ -112,6 +112,14 @@ class ApiClient {
   }
 
   static final ApiClient instance = ApiClient._();
+
+  /// Отправленную FormData Dio повторно не принимает — для повтора после 401
+  /// (загрузка файла с протухшим токеном) нужна копия.
+  static RequestOptions _forRetry(RequestOptions options) {
+    final data = options.data;
+    if (data is FormData) options.data = data.clone();
+    return options;
+  }
 
   late final Dio _dio;
   Dio get dio => _dio;

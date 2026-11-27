@@ -5,6 +5,7 @@ import '../../core/api_client.dart';
 import '../../core/theme.dart';
 import '../auth/auth_repository.dart';
 import '../common/copyable_phone.dart';
+import 'user_rules.dart';
 import 'users_repository.dart';
 
 const Map<String, String> _kRoleLabels = {
@@ -328,6 +329,11 @@ class _UserRow extends StatelessWidget {
                       fontSize: 14,
                     ),
                   ),
+                  if (user.awaitsRegistration)
+                    Text(
+                      '⏳ ждёт регистрации',
+                      style: TextStyle(fontSize: 11, color: colors.text3),
+                    ),
                   if (user.email != null && user.email!.isNotEmpty) ...[
                     const SizedBox(height: 2),
                     Text(
@@ -442,8 +448,14 @@ class _CreateUserDialogState extends State<_CreateUserDialog> {
     if (!(_formKey.currentState?.validate() ?? false)) return;
     final email = _emailCtrl.text.trim();
     final phone = _phoneCtrl.text.trim();
-    if (email.isEmpty && phone.isEmpty) {
-      setState(() => _saveError = 'Укажите телефон или email');
+    final problem = newUserError(
+      role: _role,
+      email: email,
+      phone: phone,
+      password: _pwdCtrl.text,
+    );
+    if (problem != null) {
+      setState(() => _saveError = problem);
       return;
     }
     setState(() {
@@ -499,7 +511,9 @@ class _CreateUserDialogState extends State<_CreateUserDialog> {
                 const SizedBox(height: 12),
                 TextFormField(
                   controller: _emailCtrl,
-                  decoration: const InputDecoration(labelText: 'Email'),
+                  decoration: const InputDecoration(
+                    labelText: 'Email (необязательно)',
+                  ),
                   keyboardType: TextInputType.emailAddress,
                 ),
                 const SizedBox(height: 12),
@@ -536,19 +550,18 @@ class _CreateUserDialogState extends State<_CreateUserDialog> {
                 const SizedBox(height: 12),
                 TextFormField(
                   controller: _pwdCtrl,
-                  decoration: const InputDecoration(labelText: 'Пароль *'),
+                  decoration: InputDecoration(
+                    labelText: _role == 'client'
+                        ? 'Пароль (необязательно)'
+                        : 'Пароль *',
+                    helperText: _role == 'client'
+                        ? 'Без пароля клиент зарегистрируется сам по этому '
+                              'телефону и увидит историю своих заявок'
+                        : null,
+                    helperMaxLines: 4,
+                  ),
                   obscureText: true,
-                  validator: (v) {
-                    if (v == null || v.isEmpty) return 'Обязательное поле';
-                    if (v.length < 8) return 'Минимум 8 символов';
-                    if (!v.contains(RegExp(r'\d'))) {
-                      return 'Нужна хотя бы одна цифра';
-                    }
-                    if (!v.contains(RegExp(r'[a-zA-Zа-яА-ЯёЁ]'))) {
-                      return 'Нужна хотя бы одна буква';
-                    }
-                    return null;
-                  },
+                  validator: (v) => passwordStrengthError(v ?? ''),
                 ),
                 if (_saveError != null) ...[
                   const SizedBox(height: 10),

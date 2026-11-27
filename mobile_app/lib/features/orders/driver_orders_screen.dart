@@ -9,6 +9,7 @@ import 'delivery_dialog.dart';
 import 'order_detail_screen.dart';
 import '../transport/transport_delivery_dialog.dart';
 import 'order_models.dart';
+import 'order_search_field.dart';
 import 'orders_repository.dart';
 
 /// Экран водителя: свои активные заявки + пул свободных.
@@ -29,6 +30,9 @@ class DriverOrdersScreen extends StatefulWidget {
 class _DriverOrdersScreenState extends State<DriverOrdersScreen> {
   late Future<List<Order>> _future;
   bool _busy = false;
+
+  /// Активный поиск (CRM-57); null — обычные секции водителя.
+  String? _search;
   int _totalPending = 0;
   // orderId → pending count (для бейджей на карточках)
   final Map<String, int> _pendingByOrder = {};
@@ -36,7 +40,7 @@ class _DriverOrdersScreenState extends State<DriverOrdersScreen> {
   @override
   void initState() {
     super.initState();
-    _future = OrdersRepository.instance.list();
+    _future = _fetch();
     // Кэш подписей топлива («ДТ-Л К5» вместо кодов) — как в клиентском списке.
     OrdersRepository.instance.fuelTypes().catchError((_) => <FuelType>[]);
     _loadPendingCounts();
@@ -89,8 +93,25 @@ class _DriverOrdersScreenState extends State<DriverOrdersScreen> {
     }
   }
 
+  /// Без поиска «Доставленные» берём отдельным запросом: порядок по хронологии
+  /// отгрузок сервер даёт только с фильтром статуса.
+  Future<List<Order>> _fetch() async {
+    final search = _search;
+    if (search != null) return OrdersRepository.instance.list(search: search);
+    final results = await Future.wait([
+      OrdersRepository.instance.list(),
+      OrdersRepository.instance.list(status: 'delivered'),
+    ]);
+    return [...results[0].where((o) => o.status != 'delivered'), ...results[1]];
+  }
+
+  void _onSearch(String? search) {
+    _search = search;
+    _reload().catchError((_) {});
+  }
+
   Future<void> _reload() async {
-    final future = OrdersRepository.instance.list();
+    final future = _fetch();
     setState(() {
       _future = future;
     });
@@ -227,6 +248,7 @@ class _DriverOrdersScreenState extends State<DriverOrdersScreen> {
             ),
           ),
         ),
+        OrderSearchField(onChanged: _onSearch),
         // Глобальный индикатор офлайн-очереди (показывается только при наличии).
         if (_totalPending > 0)
           Material(
@@ -291,10 +313,32 @@ class _DriverOrdersScreenState extends State<DriverOrdersScreen> {
                     .toList();
 
                 if (orders.isEmpty) {
-                  return ListView(children: const [
-                    SizedBox(height: 120),
-                    Center(child: Text('Заявок нет')),
+                  return ListView(children: [
+                    const SizedBox(height: 120),
+                    Center(
+                      child: Text(
+                        _search == null ? 'Заявок нет' : 'Ничего не найдено',
+                      ),
+                    ),
                   ]);
+                }
+                // Результаты поиска — одним списком, без секций: действия
+                // доступны из карточки заявки.
+                if (_search != null) {
+                  return ListView(
+                    children: [
+                      const _SectionHeader('Найдено'),
+                      for (final o in orders)
+                        _DriverOrderCard(
+                          order: o,
+                          busy: _busy,
+                          pendingCount: _pendingByOrder[o.id] ?? 0,
+                          assignedToMe: o.driverId == me,
+                          onOpen: () => _openDetail(o),
+                        ),
+                      const SizedBox(height: 80),
+                    ],
+                  );
                 }
 
                 return ListView(

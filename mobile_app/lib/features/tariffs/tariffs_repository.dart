@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 
 import '../../core/api_client.dart';
 import '../../core/app_config.dart';
+import 'tariff_formula.dart';
 
 // ---------------------------------------------------------------------------
 // Models
@@ -12,22 +13,31 @@ class TariffFuelPrice {
     required this.id,
     required this.fuelType,
     required this.pricePerLiter,
+    this.isHidden = false,
   });
 
   final String id;
   final String fuelType;
-  final double pricePerLiter;
 
+  /// null — у скрытого вида топлива цены может не быть.
+  final double? pricePerLiter;
+  final bool isHidden;
+
+  /// У вычисленных по формуле цен нет id.
   factory TariffFuelPrice.fromJson(Map<String, dynamic> json) =>
       TariffFuelPrice(
-        id: json['id'] as String,
+        id: (json['id'] ?? '') as String,
         fuelType: json['fuel_type'] as String,
-        pricePerLiter: double.parse(json['price_per_liter'].toString()),
+        pricePerLiter: json['price_per_liter'] == null
+            ? null
+            : double.parse(json['price_per_liter'].toString()),
+        isHidden: (json['is_hidden'] ?? false) as bool,
       );
 
   Map<String, dynamic> toJson() => {
         'fuel_type': fuelType,
         'price_per_liter': pricePerLiter,
+        'is_hidden': isHidden,
       };
 }
 
@@ -66,6 +76,12 @@ class Tariff {
     required this.volumeTiers,
     this.description,
     this.clientType,
+    this.effectiveFuelPrices = const [],
+    this.baseTariffId,
+    this.baseTariffName,
+    this.formulaType,
+    this.formulaValue,
+    this.formulaRoundTo,
   });
 
   final String id;
@@ -77,6 +93,22 @@ class Tariff {
   final List<TariffVolumeTier> volumeTiers;
   final String? description;
   final String? clientType;
+
+  /// Итоговые цены после формулы (у обычных тарифов совпадают с [fuelPrices]).
+  final List<TariffFuelPrice> effectiveFuelPrices;
+
+  // Формульный тариф: цены считаются от базового.
+  final String? baseTariffId;
+  final String? baseTariffName;
+  final String? formulaType; // percent | fixed | equal
+  final double? formulaValue;
+  final double? formulaRoundTo;
+
+  /// Цены, которые действуют для клиента: видимые и с заполненной суммой.
+  List<TariffFuelPrice> get visiblePrices =>
+      (effectiveFuelPrices.isEmpty ? fuelPrices : effectiveFuelPrices)
+          .where((p) => !p.isHidden && p.pricePerLiter != null)
+          .toList();
 
   factory Tariff.fromJson(Map<String, dynamic> json) => Tariff(
         id: json['id'] as String,
@@ -93,6 +125,18 @@ class Tariff {
         volumeTiers: (json['volume_tiers'] as List)
             .map((e) => TariffVolumeTier.fromJson(e as Map<String, dynamic>))
             .toList(),
+        effectiveFuelPrices: (json['effective_fuel_prices'] as List? ?? const [])
+            .map((e) => TariffFuelPrice.fromJson(e as Map<String, dynamic>))
+            .toList(),
+        baseTariffId: json['base_tariff_id'] as String?,
+        baseTariffName: json['base_tariff_name'] as String?,
+        formulaType: json['formula_type'] as String?,
+        formulaValue: json['formula_value'] == null
+            ? null
+            : double.tryParse(json['formula_value'].toString()),
+        formulaRoundTo: json['formula_round_to'] == null
+            ? null
+            : double.tryParse(json['formula_round_to'].toString()),
       );
 }
 
@@ -180,6 +224,15 @@ class TariffsRepository {
       data: input.toJson(),
     );
     return Tariff.fromJson(resp.data as Map<String, dynamic>);
+  }
+
+  /// PUT /tariffs/{id} — сменить только формулу: свои цены и ступени скидок
+  /// тарифа уходят обратно без изменений (CRM-60).
+  Future<void> applyFormula(Tariff tariff, TariffFormula formula) async {
+    await _dio.put(
+      '$_base/tariffs/${tariff.id}',
+      data: tariffFormulaBody(tariff, formula),
+    );
   }
 
   /// POST /tariffs/{id}/set-default  — admin only.

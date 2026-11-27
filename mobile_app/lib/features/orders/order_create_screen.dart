@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/api_client.dart';
 import '../auth/auth_repository.dart';
 import '../organizations/organizations_repository.dart';
+import 'duplicate_rules.dart';
 import 'order_models.dart';
 import 'order_edit_rules.dart';
 import 'orders_repository.dart';
@@ -75,6 +76,16 @@ class _OrderCreateScreenState extends State<OrderCreateScreen> {
   List<Organization> _orgs = const [];
   String? _organizationId; // null = «Физлицо (на себя)»
 
+  /// Организация дублируемой заявки: проставляется, когда загрузится список
+  /// (жалоба 25.11.2026). Сбрасывается, если пользователь сам меняет выбор.
+  String? _wantedOrgId;
+  int _orgSeq = 0;
+
+  /// Пока организации грузятся или не загрузились, заявку не отправляем: она
+  /// ушла бы без организации, а у кредитных — не в долг.
+  bool _orgsLoading = false;
+  bool _orgsFailed = false;
+
   // Сохранённые объекты доставки (веб c-saved-object).
   List<ClientObject> _savedObjects = const [];
 
@@ -138,27 +149,95 @@ class _OrderCreateScreenState extends State<OrderCreateScreen> {
       // Тип оплаты исходной заявки НЕ копируем: он берётся по условиям
       // организации («в долг» у кредитных), иначе ошибочная «предоплата»
       // размножалась бы из заявки в заявку.
-      if (_isStaff && src.clientId != null) {
-        _clientId = src.clientId;
-        _managerComment.text = src.managerComment ?? '';
-        _loadClientContext(src.clientId!, isSelf: false);
+      _wantedOrgId = src.organizationId;
+      // Клиента выбираем после загрузки списка (_applyDuplicateClient).
+      if (_isStaff) _managerComment.text = src.managerComment ?? '';
+    }
+  }
+
+  /// Заказчик дублируемой заявки: клиент из списка или «без клиента».
+  void _applyDuplicateClient(List<UserBrief> clients) {
+    final src = widget.duplicateFrom;
+    if (src == null || _clientId != null) return;
+    final choice = duplicateClientChoice(
+      sourceClientId: src.clientId,
+      knownClientIds: clients.map((c) => c.id),
+      organizationId: src.organizationId,
+      noClientMarker: _kNoClientId,
+      currentUserId: widget.user.id,
+      listTruncated: clients.length >= kUserListLimit,
+    );
+    if (choice == null) return;
+    setState(() => _clientId = choice);
+    if (choice == _kNoClientId) {
+      _loadAllOrgsForStaff();
+    } else {
+      _loadClientContext(choice, isSelf: false);
+    }
+  }
+
+  /// Список организаций пришёл: выбираем нужную из дубля, если она есть.
+  void _setOrgs(List<Organization> orgs) {
+    setState(() {
+      _orgsLoading = false;
+      _orgs = orgs;
+      _organizationId = keptOrganizationId(
+        _wantedOrgId,
+        orgs.map((o) => o.id),
+      );
+      if (_wantedOrgId != null && _organizationId == null) {
+        _error =
+            'Организацию исходной заявки выбрать не удалось — проверьте '
+            'поле «Оформить от имени»';
       }
+    });
+  }
+
+  /// Начало загрузки: прежние организация и список к новому выбору не относятся.
+  int _beginOrgLoad() {
+    setState(() {
+      _orgs = const [];
+      _organizationId = null;
+      _paymentCtxKey = null;
+      _orgsLoading = true;
+      _orgsFailed = false;
+    });
+    return ++_orgSeq;
+  }
+
+  void _orgLoadFailed() {
+    setState(() {
+      _orgsLoading = false;
+      _orgsFailed = true;
+    });
+  }
+
+  void _retryOrgs() {
+    if (!_isStaff) {
+      _loadClientContext(widget.user.id, isSelf: true);
+    } else if (_clientId == _kNoClientId) {
+      _loadAllOrgsForStaff();
+    } else if (_clientId != null && !_isOneOff) {
+      _loadClientContext(_clientId!, isSelf: false);
     }
   }
 
   /// Все организации для staff без клиента (правки 2026-07-22) — включая
   /// «ничейные», созданные без клиента-владельца.
   Future<void> _loadAllOrgsForStaff() async {
+    final seq = _beginOrgLoad();
     try {
       final orgs = await OrganizationsRepository.instance.list();
-      if (mounted) {
-        setState(() {
-          _orgs = orgs;
-          _organizationId = null;
-        });
-      }
+      if (!mounted || seq != _orgSeq) return;
+      _setOrgs(orgs);
     } on Object catch (_) {
-      if (mounted) setState(() => _orgs = const []);
+      if (!mounted || seq != _orgSeq) return;
+      _orgLoadFailed();
+      return;
+    }
+    if (_organizationId != null) {
+      await _reloadSavedObjects();
+      await _loadPaymentOptions();
     }
   }
 
@@ -209,18 +288,18 @@ class _OrderCreateScreenState extends State<OrderCreateScreen> {
     String clientId, {
     required bool isSelf,
   }) async {
+    final seq = _beginOrgLoad();
     try {
       final orgs = await OrganizationsRepository.instance.list(
         userId: isSelf ? null : clientId,
       );
-      if (mounted) {
-        setState(() {
-          _orgs = orgs;
-          _organizationId = null;
-        });
-      }
+      // Пока грузили, выбрали другого клиента — ответ устарел.
+      if (!mounted || seq != _orgSeq) return;
+      _setOrgs(orgs);
     } on Object catch (_) {
-      if (mounted) setState(() => _orgs = const []);
+      if (!mounted || seq != _orgSeq) return;
+      _orgLoadFailed();
+      return;
     }
     await _reloadSavedObjects();
     await _loadPaymentOptions();
@@ -280,7 +359,7 @@ class _OrderCreateScreenState extends State<OrderCreateScreen> {
       if (!mounted) return;
       setState(() {
         _fuelTypes = types;
-        if (types.isNotEmpty) _fuelCode = types.first.code;
+        _fuelCode = keptFuelCode(_fuelCode, [for (final t in types) t.code]);
       });
     } on Object catch (e) {
       if (mounted) setState(() => _error = apiErrorMessage(e));
@@ -298,6 +377,7 @@ class _OrderCreateScreenState extends State<OrderCreateScreen> {
         _clients = results[0];
         _drivers = results[1];
       });
+      _applyDuplicateClient(results[0]);
     } on Object catch (e) {
       if (mounted) setState(() => _error = apiErrorMessage(e));
     }
@@ -320,6 +400,14 @@ class _OrderCreateScreenState extends State<OrderCreateScreen> {
         (_clientId == null || _clientId == _kNoClientId) &&
         _organizationId == null) {
       setState(() => _error = 'Выберите клиента или организацию');
+      return;
+    }
+    if (_orgsLoading || _orgsFailed) {
+      setState(
+        () => _error = _orgsLoading
+            ? 'Подождите — загружаются организации'
+            : 'Организации не загрузились — нажмите «Повторить»',
+      );
       return;
     }
     setState(() {
@@ -423,6 +511,27 @@ class _OrderCreateScreenState extends State<OrderCreateScreen> {
                 padding: const EdgeInsets.all(20),
                 children: [
                   if (_isStaff) ..._staffSection(),
+                  if (_orgsLoading) ...[
+                    const LinearProgressIndicator(),
+                    const SizedBox(height: 16),
+                  ],
+                  if (_orgsFailed) ...[
+                    Row(
+                      children: [
+                        const Expanded(
+                          child: Text(
+                            'Не удалось загрузить организации',
+                            style: TextStyle(color: Colors.red),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: _retryOrgs,
+                          child: const Text('Повторить'),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                  ],
                   // «Оформить от имени» — показывается, если у клиента есть
                   // организации (веб c-org-group).
                   if (_orgs.isNotEmpty) ...[
@@ -447,6 +556,7 @@ class _OrderCreateScreenState extends State<OrderCreateScreen> {
                           ),
                       ],
                       onChanged: (v) {
+                        _wantedOrgId = null; // выбрали сами
                         setState(() => _organizationId = v);
                         _reloadSavedObjects();
                         // Кредит («в долг») задан на организации.
@@ -637,6 +747,8 @@ class _OrderCreateScreenState extends State<OrderCreateScreen> {
       // «ничейные» организации без владельца ведёт сам сотрудник).
       // Первый пункт — «⭐ Разовый клиент» (веб __oneoff__).
       DropdownButtonFormField<String>(
+        // Ключ пересоздаёт поле, когда клиента проставило дублирование.
+        key: ValueKey('client-${clients?.length}-$_clientId'),
         initialValue: _clientId,
         isExpanded: true,
         items: [
@@ -657,8 +769,14 @@ class _OrderCreateScreenState extends State<OrderCreateScreen> {
         onChanged: clients == null
             ? null
             : (v) {
+                _wantedOrgId = null; // сменили клиента
+                _orgSeq++; // ответы на прежнего клиента не применять
                 setState(() {
                   _clientId = v;
+                  _orgs = const [];
+                  _organizationId = null;
+                  _orgsLoading = false;
+                  _orgsFailed = false;
                   _paymentCtxKey = null; // варианты оплаты — под нового клиента
                   if (v == _kOneOffClientId) {
                     // Разовый — всегда физлицо, оплата по факту;

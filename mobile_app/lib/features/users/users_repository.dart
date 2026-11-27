@@ -12,6 +12,7 @@ class UserItem {
     this.phone,
     this.isActive = true,
     this.clientNumber,
+    this.passwordSet = true,
   });
 
   final String id;
@@ -21,6 +22,10 @@ class UserItem {
   final String? phone;
   final bool isActive;
   final int? clientNumber;
+  final bool passwordSet;
+
+  /// Клиента завели без пароля: он зарегистрируется сам по телефону.
+  bool get awaitsRegistration => role == 'client' && !passwordSet;
 
   factory UserItem.fromJson(Map<String, dynamic> json) => UserItem(
         id: (json['id'] as Object).toString(),
@@ -30,6 +35,7 @@ class UserItem {
         phone: json['phone'] as String?,
         isActive: (json['is_active'] ?? true) as bool,
         clientNumber: json['client_number'] as int?,
+        passwordSet: (json['password_set'] ?? true) as bool,
       );
 }
 
@@ -47,6 +53,15 @@ class CreateUserPayload {
   final String password;
   final String? email;
   final String? phone;
+
+  /// Пустые поля не отправляем: клиенту пароль и email необязательны (CRM-59).
+  Map<String, dynamic> toJson() => {
+        'full_name': fullName,
+        'role': role,
+        if (password.isNotEmpty) 'password': password,
+        if (email != null && email!.isNotEmpty) 'email': email,
+        if (phone != null && phone!.isNotEmpty) 'phone': phone,
+      };
 }
 
 class UsersRepository {
@@ -78,18 +93,7 @@ class UsersRepository {
 
   /// Admin only — POST /users
   Future<UserItem> createUser(CreateUserPayload payload) async {
-    final resp = await _dio.post(
-      '$_base/users',
-      data: {
-        'full_name': payload.fullName,
-        'role': payload.role,
-        'password': payload.password,
-        if (payload.email != null && payload.email!.isNotEmpty)
-          'email': payload.email,
-        if (payload.phone != null && payload.phone!.isNotEmpty)
-          'phone': payload.phone,
-      },
-    );
+    final resp = await _dio.post('$_base/users', data: payload.toJson());
     return UserItem.fromJson(resp.data as Map<String, dynamic>);
   }
 }
