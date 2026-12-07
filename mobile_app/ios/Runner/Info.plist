@@ -28,6 +28,8 @@
 	<true/>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Для отправки фото и видео в чате</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Для сохранения фото из чата в галерею</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Для съёмки фото и видео в чате</string>
 	<key>NSMicrophoneUsageDescription</key>

@@ -76,6 +76,41 @@ void main() {
     expect(currentTransform(tester).getMaxScaleOnAxis(), closeTo(1.0, 0.01));
   });
 
+  // 08.12.2026: фото из приложения нельзя было скачать.
+  testWidgets('кнопка сохранения кладёт фото в галерею', (tester) async {
+    final saved = <String>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PhotoViewerScreen(
+          file: photo,
+          save: (file) async => saved.add(file.path),
+        ),
+      ),
+    );
+
+    await tester.tap(find.byTooltip('Сохранить в галерею'));
+    await tester.pumpAndSettle();
+
+    expect(saved, [photo.path]);
+    expect(find.text('Фото сохранено в галерею'), findsOneWidget);
+  });
+
+  testWidgets('если сохранить не вышло — говорим об этом', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PhotoViewerScreen(
+          file: photo,
+          save: (_) async => throw Exception('нет доступа'),
+        ),
+      ),
+    );
+
+    await tester.tap(find.byTooltip('Сохранить в галерею'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Не удалось сохранить фото'), findsOneWidget);
+  });
+
   testWidgets('кнопка «Закрыть» возвращает в чат', (tester) async {
     await openViewer(tester);
 

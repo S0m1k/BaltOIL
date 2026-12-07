@@ -20,6 +20,7 @@ import '../calls/incoming_call_watcher.dart';
 import '../common/photo_viewer_screen.dart';
 import 'chat_models.dart';
 import 'chat_repository.dart';
+import 'photo_batch.dart';
 
 class ChatScreen extends StatefulWidget {
   const ChatScreen({super.key, required this.conversation});
@@ -345,6 +346,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         setState(() => _sending = false);
         return;
       }
+      // Из галереи — сразу несколько фото (просьба 08.12.2026).
+      if (mediaType == 'photo' && source == ImageSource.gallery) {
+        await _pickAndSendPhotos();
+        return;
+      }
       if (mediaType == 'video') {
         picked = await _picker.pickVideo(source: source);
       } else {
@@ -372,6 +378,26 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     } finally {
       if (mounted) setState(() => _sending = false);
     }
+  }
+
+  Future<void> _pickAndSendPhotos() async {
+    final convId = widget.conversation.id;
+    final photos = await _picker.pickMultiImage(limit: kMaxPhotosPerSend);
+    final result = await sendPhotoBatch(
+      photos,
+      (photo) => ChatRepository.instance.sendAttachment(
+        convId: convId,
+        filePath: photo.path,
+        fileName: _ensureExtension(photo, 'photo'),
+      ),
+    );
+    final message = result.message;
+    if (message == null || !mounted) return;
+    final error = result.firstError;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(error == null
+            ? message
+            : '$message. ${apiErrorMessage(error)}')));
   }
 
   /// Гарантирует расширение в имени файла для аплоада: сервер отклоняет

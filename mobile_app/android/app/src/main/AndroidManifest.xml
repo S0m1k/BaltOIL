@@ -8,6 +8,9 @@
     <uses-permission android:name="android.permission.CAMERA"/>
     <!-- Нативный экран входящего звонка поверх блокировки (callkit, 2026-07-18) -->
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT"/>
+    <!-- Сохранение фото из чата в галерею на Android 10 и старше (08.12.2026) -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="29"/>
     <application
         android:label="СЗТК"
         android:name="${applicationName}"
