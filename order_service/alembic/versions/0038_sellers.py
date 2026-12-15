@@ -10,7 +10,7 @@ Revises: 0037_order_manual_price
 Что делает:
 1. Таблица sellers (id, code, title, is_default, is_active, contract_number_style)
    + частичный уникальный индекс «ровно один is_default».
-2. Продавец по умолчанию code='SZTK', стиль 'seq_slash_month' ("058/06") —
+2. Продавец по умолчанию code='LIDER', стиль 'seq_slash_month' ("058/06") —
    создаётся, если его ещё нет; берёт название из последней версии реквизитов.
 3. seller_id (FK, NOT NULL) в legal_entities / orders / documents / contracts;
    бэкфилл — продавец по умолчанию. Идемпотентно (IF NOT EXISTS, UPDATE ... WHERE
@@ -89,15 +89,15 @@ def upgrade() -> None:
         "CREATE UNIQUE INDEX IF NOT EXISTS uq_sellers_single_default "
         "ON sellers (is_default) WHERE is_default"
     )
-    # Продавец по умолчанию — историческая организация (СЗТК); счётчики не трогаем.
+    # Продавец по умолчанию — историческая организация (ООО «Лидер Диз»); счётчики не трогаем.
     op.execute("""
         INSERT INTO sellers (id, code, title, is_default, is_active, contract_number_style)
-        SELECT gen_random_uuid(), 'SZTK',
+        SELECT gen_random_uuid(), 'LIDER',
                COALESCE((SELECT COALESCE(short_name, name) FROM legal_entities
                           ORDER BY effective_from DESC LIMIT 1), 'СЗТК'),
                true, true, 'seq_slash_month'
          WHERE NOT EXISTS (SELECT 1 FROM sellers WHERE is_default)
-           AND NOT EXISTS (SELECT 1 FROM sellers WHERE code = 'SZTK')
+           AND NOT EXISTS (SELECT 1 FROM sellers WHERE code = 'LIDER')
     """)
 
     for table in _SELLER_TABLES:

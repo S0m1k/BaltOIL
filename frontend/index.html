@@ -1794,7 +1794,7 @@ setTimeout(function () {
   .seller-card.is-off { opacity: .65; }
   .seller-card-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
   .seller-chip { display: inline-block; font-size: 10px; font-weight: 700; border: 1px solid var(--border); border-radius: 10px; padding: 1px 8px; margin-left: 6px; color: var(--text3); white-space: nowrap; }
-  .seller-badge { display: inline-block; font-size: 10px; font-weight: 700; color: var(--accent); border: 1px solid var(--accent); border-radius: 10px; padding: 0 7px; margin-left: 6px; white-space: nowrap; vertical-align: middle; max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
+  .seller-badge { display: inline-block; font-size: 10px; font-weight: 700; color: var(--accent); border: 1px solid var(--accent); border-radius: 10px; padding: 0 7px; margin-left: 6px; white-space: nowrap; vertical-align: middle; max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
   .attach-list { max-height: 260px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; padding: 4px 8px; }
   .attach-list label { display: flex; gap: 8px; align-items: flex-start; padding: 5px 0; font-size: 13px; cursor: pointer; word-break: break-word; }
   #modal-body { overflow-x: hidden; }
@@ -2978,7 +2978,7 @@ function ymGoal(n){try{if(window.ym)ym(85287763,'reachGoal',n);}catch(e){}}
             <div style="flex:1"><label class="form-label">Название в списках *</label>
               <input class="form-input" id="seller-title" maxlength="255" placeholder="ООО Вторая"></div>
             <div style="flex:1"><label class="form-label">Код *</label>
-              <input class="form-input" id="seller-code" maxlength="12" placeholder="SZTK2" title="2–12 символов, латиница/цифры/_, первый — буква"></div>
+              <input class="form-input" id="seller-code" maxlength="12" placeholder="SZTK" title="2–12 символов, латиница/цифры/_, первый — буква"></div>
           </div>
           <div class="form-row"><label class="form-label">Нумерация договоров</label>
             <select class="form-input" id="seller-style"></select>
@@ -10106,11 +10106,12 @@ function defaultSellerId(sellers) {
   return d ? d.id : null;
 }
 // Бейдж в списке заявок — только у НЕ основного продавца. Основной неизвестен — без бейджа.
+// Показываем название, а не код: код латиницей легко принять за другую организацию (15.12.2026).
 function sellerBadgeText(seller, sellers) {
   if (!seller || !seller.id) return '';
   const def = defaultSellerId(sellers);
   if (!def || seller.id === def) return '';
-  return String(seller.code || seller.title || '');
+  return String(seller.title || seller.code || '');
 }
 // Смена продавца у заявки: staff, есть из чего выбирать, заявка не закрыта. Выпущенные
 // документы API в заявке не отдаёт — их наличие проверяется при открытии окна смены.

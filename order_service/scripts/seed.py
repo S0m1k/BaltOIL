@@ -190,7 +190,7 @@ async def main():
             text("SELECT id FROM sellers WHERE is_default")
         )).scalar_one_or_none()
         if seller is None:
-            seller_obj = Seller(code="SZTK", title="ООО СЗТК", is_default=True)
+            seller_obj = Seller(code="LIDER", title="ООО СЗТК", is_default=True)
             session.add(seller_obj)
             await session.flush()
             seller = seller_obj.id

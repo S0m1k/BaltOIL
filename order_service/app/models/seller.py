@@ -12,9 +12,9 @@ CONTRACT_STYLE_SEQ_SLASH_MONTH = "seq_slash_month"
 CONTRACT_STYLE_SEQ_DASH_YEAR = "seq_dash_year"
 CONTRACT_NUMBER_STYLES = (CONTRACT_STYLE_SEQ_SLASH_MONTH, CONTRACT_STYLE_SEQ_DASH_YEAR)
 
-#: Код исторического продавца (СЗТК). За ним закреплены прежние ключи
+#: Код исторического продавца (ООО «Лидер Диз»). За ним закреплены прежние ключи
 #: счётчиков ("INV", "GLOBAL", "TTN-2026", "ttn-2026"...) — номера не сдвигаются.
-LEGACY_SELLER_CODE = "SZTK"
+LEGACY_SELLER_CODE = "LIDER"
 
 
 class Seller(Base):
@@ -30,7 +30,7 @@ class Seller(Base):
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
-    # Короткий латинский ключ ("SZTK"); входит в ключи счётчиков нумерации.
+    # Короткий латинский ключ ("LIDER"); входит в ключи счётчиков нумерации.
     code: Mapped[str] = mapped_column(String(12), nullable=False, unique=True)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     is_default: Mapped[bool] = mapped_column(

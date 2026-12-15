@@ -15,7 +15,7 @@ return { sellerStyleLabel, activeSellers, sellerFieldVisible, withSellerId,
   attachResultLine, sellerTitlesLine, preselectedSellerId, splitSellers, ttnShipperText,
   sellerAutofillValues, sellerTransferInfo, invoiceNumberText };`)();
 
-const MAIN = { id: 'm1', code: 'SZTK', title: 'ООО СЗТК', is_default: true, is_active: true };
+const MAIN = { id: 'm1', code: 'LIDER', title: 'ООО СЗТК', is_default: true, is_active: true };
 const SECOND = { id: 's2', code: 'SZTK2', title: 'ООО Вторая', is_default: false, is_active: true };
 const OFF = { id: 's3', code: 'OLD', title: 'Старая', is_default: false, is_active: false };
 
@@ -46,8 +46,8 @@ test('дублирование: продавец исходной заявки, 
 
 test('бейдж в списке заявок — только у не основного продавца', () => {
   const list = [MAIN, SECOND];
-  assert.equal(fns.sellerBadgeText({ id: 'm1', code: 'SZTK', title: 'ООО СЗТК' }, list), '');
-  assert.equal(fns.sellerBadgeText({ id: 's2', code: 'SZTK2', title: 'ООО Вторая' }, list), 'SZTK2');
+  assert.equal(fns.sellerBadgeText({ id: 'm1', code: 'LIDER', title: 'ООО СЗТК' }, list), '');
+  assert.equal(fns.sellerBadgeText({ id: 's2', code: 'SZTK2', title: 'ООО Вторая' }, list), 'ООО Вторая');
   assert.equal(fns.sellerBadgeText(null, list), '');
   assert.equal(fns.sellerBadgeText({ id: 's2', code: 'SZTK2' }, []), '', 'основной неизвестен — без бейджа');
 });

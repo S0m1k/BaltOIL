@@ -48,7 +48,7 @@ def _seller(code, *, id=None, default=False, active=True, style="seq_slash_month
     )
 
 
-DEFAULT = _seller("SZTK", id=DEFAULT_ID, default=True)
+DEFAULT = _seller("LIDER", id=DEFAULT_ID, default=True)
 SECOND = _seller("SECOND", id=SECOND_ID, style="seq_dash_year")
 
 
@@ -76,12 +76,12 @@ class CounterSession:
 # ── Чистые правила нумерации ──────────────────────────────────────────────────
 
 def test_default_seller_keeps_legacy_counter_keys():
-    assert seller_numbering.invoice_counter_key("SZTK") == "INV"
-    assert seller_numbering.doc_counter_key("SZTK", "TTN", 2026) == "TTN-2026"
-    assert seller_numbering.contract_counter_key("SZTK", "seq_slash_month", 2026) == "GLOBAL"
-    assert counter_key(TtnKind.COMPANY, 2026, "SZTK") == "ttn-2026"
+    assert seller_numbering.invoice_counter_key("LIDER") == "INV"
+    assert seller_numbering.doc_counter_key("LIDER", "TTN", 2026) == "TTN-2026"
+    assert seller_numbering.contract_counter_key("LIDER", "seq_slash_month", 2026) == "GLOBAL"
+    assert counter_key(TtnKind.COMPANY, 2026, "LIDER") == "ttn-2026"
     assert counter_key(TtnKind.COMPANY, 2026) == "ttn-2026"  # без продавца — как раньше
-    assert counter_key(TtnKind.INDIVIDUAL, 2026, "SZTK") == "ttn-2026-individual"
+    assert counter_key(TtnKind.INDIVIDUAL, 2026, "LIDER") == "ttn-2026-individual"
 
 
 def test_second_seller_gets_prefixed_keys():
@@ -103,7 +103,7 @@ def test_contract_number_formats():
 @pytest.mark.asyncio
 async def test_default_seller_invoice_continues_existing_series():
     db = CounterSession({"INV": 144})
-    assert await document_service._next_doc_number(db, DocumentType.INVOICE, "SZTK") == "0145"
+    assert await document_service._next_doc_number(db, DocumentType.INVOICE, "LIDER") == "0145"
     assert await document_service._next_doc_number(db, DocumentType.INVOICE_FINAL) == "0146"
     assert db.counters["INV"] == 146
 
@@ -120,7 +120,7 @@ async def test_second_seller_invoice_starts_from_zero_and_does_not_touch_default
 async def test_ttn_upd_poa_documents_are_per_seller():
     year = datetime.now(timezone.utc).year
     db = CounterSession({f"TTN-{year}": 41})
-    assert await document_service._next_doc_number(db, DocumentType.TTN, "SZTK") == f"TTN-{year}-000042"
+    assert await document_service._next_doc_number(db, DocumentType.TTN, "LIDER") == f"TTN-{year}-000042"
     assert await document_service._next_doc_number(db, DocumentType.TTN, "SECOND") == f"TTN-{year}-000001"
     assert await document_service._next_doc_number(db, DocumentType.UPD, "SECOND") == f"UPD-{year}-000001"
     assert db.counters[f"TTN-{year}"] == 42
@@ -185,7 +185,7 @@ def test_signature_paths_default_falls_back_to_global_file(tmp_path):
     (tmp_path / "legal").mkdir()
     (tmp_path / "legal" / "signature.png").write_bytes(b"x")
     # исторический продавец без своего файла — прежний глобальный файл
-    assert seller_media.find_existing(tmp_path, DEFAULT_ID, "SZTK", "signature.png") == (
+    assert seller_media.find_existing(tmp_path, DEFAULT_ID, "LIDER", "signature.png") == (
         tmp_path / "legal" / "signature.png"
     )
     # вторая организация чужую подпись НЕ получает
@@ -446,7 +446,7 @@ ADMIN = TokenUser(id=uuid.uuid4(), role="admin")
 
 @pytest.mark.asyncio
 async def test_only_admin_edits_sellers_and_default_cannot_be_disabled():
-    d, s2 = _seller("SZTK", default=True), _seller("SECOND")
+    d, s2 = _seller("LIDER", default=True), _seller("SECOND")
     db = AdminDb({d.id: d, s2.id: s2})
     with pytest.raises(ForbiddenError):
         await seller_service.update_seller(db, s2.id, fields={"title": "x"}, actor=MANAGER)
@@ -460,7 +460,7 @@ async def test_only_admin_edits_sellers_and_default_cannot_be_disabled():
 
 @pytest.mark.asyncio
 async def test_default_can_be_moved_to_active_seller():
-    d, s2 = _seller("SZTK", default=True), _seller("SECOND")
+    d, s2 = _seller("LIDER", default=True), _seller("SECOND")
     db = AdminDb({d.id: d, s2.id: s2})
     await seller_service.update_seller(db, s2.id, fields={"is_default": True}, actor=ADMIN)
     assert s2.is_default is True and db.executed == 1
@@ -469,7 +469,7 @@ async def test_default_can_be_moved_to_active_seller():
 @pytest.mark.asyncio
 async def test_old_seller_goes_to_archive_after_default_moved_and_comes_back():
     """13.12.2026, Ирина: «возможность архивирования организаций и ими не пользоваться»."""
-    old, new = _seller("SZTK", default=True), _seller("NEWCO")
+    old, new = _seller("LIDER", default=True), _seller("NEWCO")
     db = AdminDb({old.id: old, new.id: new})
     with pytest.raises(ValidationError):  # основную — нельзя
         await seller_service.update_seller(db, old.id, fields={"is_active": False}, actor=ADMIN)
@@ -531,12 +531,12 @@ def test_seller_code_validation():
 async def test_patch_reactivate_and_make_default_in_one_request():
     # 11.12.2026: PATCH {"is_active": true, "is_default": true} для отключённого
     # продавца ложно давал 422 — проверялась старая активность, а не итоговая.
-    d, off = _seller("SZTK", default=True), _seller("OFF", active=False)
+    d, off = _seller("LIDER", default=True), _seller("OFF", active=False)
     db = AdminDb({d.id: d, off.id: off})
     await seller_service.update_seller(db, off.id, fields={"is_active": True, "is_default": True}, actor=ADMIN)
     assert off.is_active is True and off.is_default is True
     # без включения отключённый по-прежнему не может стать основным
-    d2, off2 = _seller("SZTK", default=True), _seller("OFF", active=False)
+    d2, off2 = _seller("LIDER", default=True), _seller("OFF", active=False)
     with pytest.raises(ValidationError):
         await seller_service.update_seller(
             AdminDb({d2.id: d2, off2.id: off2}), off2.id, fields={"is_default": True}, actor=ADMIN)

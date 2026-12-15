@@ -32,7 +32,7 @@ class SellerOut(BaseModel):
 
 class SellerCreate(BaseModel):
     """Новый продавец + первая версия его реквизитов."""
-    code: str = Field(..., min_length=2, max_length=12, description="Латиница/цифры/_, напр. 'SZTK2'")
+    code: str = Field(..., min_length=2, max_length=12, description="Латиница/цифры/_, напр. 'SZTK'")
     title: str = Field(..., min_length=1, max_length=255, description="Как показывать в списках")
     contract_number_style: ContractStyle = "seq_dash_year"
     is_default: bool = Field(False, description="Сразу сделать основной (новые заявки — от неё)")
