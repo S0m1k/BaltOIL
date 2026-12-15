@@ -55,7 +55,6 @@ class NumberingOut(BaseModel):
     next_invoice_label: str      # «004»
     next_contract: int
     next_contract_label: str     # «003-26»
-    invoices_restart_yearly: bool
 
 
 class NumberingUpdate(BaseModel):

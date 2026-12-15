@@ -14,7 +14,8 @@
 * 15.12.2026, Ирина: «с нового года нумерация по счетам обнуляется, по договорам
   продолжается». У новых организаций счета — ряд на год ("{код}:INV-2026"), номер
   из трёх цифр («004»); договоры — сквозной ряд: «050-26», затем «051-27», год в
-  номере просто дата подписания. У исторического продавца всё как было.
+  номере просто дата подписания. У исторического продавца договоры как были, а
+  счета — прежний ряд «0288» до конца 2026 и с 01.01.2027 тоже с «001» каждый год.
 """
 from __future__ import annotations
 
@@ -28,6 +29,8 @@ from app.models.seller import (
 LEGACY_CONTRACT_KEY = "GLOBAL"
 #: Исторический ключ счётчика счетов.
 LEGACY_INVOICE_KEY = "INV"
+#: С этого года счета исторического продавца тоже начинаются с 001 ежегодно.
+LEGACY_YEARLY_INVOICES_FROM = 2027
 
 
 def is_legacy_seller(code: str | None) -> bool:
@@ -42,12 +45,14 @@ def scoped_key(code: str | None, key: str) -> str:
 
 
 def invoice_numbering_year(code: str | None, year: int) -> int:
-    """Год ряда счетов (documents.numbering_year); 0 — ряд не сбрасывается."""
-    return 0 if is_legacy_seller(code) else year
+    """Год ряда счетов (documents.numbering_year); 0 — прежний сквозной ряд."""
+    if is_legacy_seller(code) and year < LEGACY_YEARLY_INVOICES_FROM:
+        return 0
+    return year
 
 
 def invoice_counter_key(code: str | None, year: int) -> str:
-    if is_legacy_seller(code):
+    if not invoice_numbering_year(code, year):
         return LEGACY_INVOICE_KEY
     return doc_counter_key(code, LEGACY_INVOICE_KEY, year)
 
@@ -69,9 +74,9 @@ def format_contract_number(style: str, seq: int, *, month: int, year: int) -> st
     return f"{seq:03d}/{month:02d}"
 
 
-def format_invoice_number(code: str | None, seq: int) -> str:
-    """«0145» у исторического продавца, «004» у новых организаций."""
-    return f"{seq:04d}" if is_legacy_seller(code) else f"{seq:03d}"
+def format_invoice_number(code: str | None, seq: int, year: int) -> str:
+    """«004» в годовом ряду, «0145» в прежнем сквозном."""
+    return f"{seq:03d}" if invoice_numbering_year(code, year) else f"{seq:04d}"
 
 
 __all__ = [

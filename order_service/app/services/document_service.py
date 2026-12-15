@@ -185,7 +185,7 @@ async def _next_doc_number(
         seq: int = await _bump_doc_counter(
             db, seller_numbering.invoice_counter_key(seller_code, year)
         )
-        return seller_numbering.format_invoice_number(seller_code, seq)
+        return seller_numbering.format_invoice_number(seller_code, seq, year)
 
     prefix = {
         "ttn": "TTN",

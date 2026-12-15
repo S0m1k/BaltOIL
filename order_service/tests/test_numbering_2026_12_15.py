@@ -55,12 +55,18 @@ async def test_starts_from_numbers_irina_gave_and_restarts_invoices_in_january(n
 
 
 @pytest.mark.asyncio
-async def test_old_organisation_does_not_restart():
+async def test_old_organisation_restarts_only_from_2027():
+    """«Счета с нового года (с 1.1.2027) с 001» — и у «Лидер Диз»; 2026 год не трогаем."""
     db = _Counters()
-    db.values["INV"] = 288
-    assert await document_service._next_doc_number(
-        db, DocumentType.INVOICE, "LIDER", year=2027) == "0289"
-    assert seller_numbering.invoice_numbering_year("LIDER", 2027) == 0
+    db.values.update({"INV": 288, "INV-2026": 72})
+
+    async def invoice(y):
+        return await document_service._next_doc_number(db, DocumentType.INVOICE, "LIDER", year=y)
+
+    assert [await invoice(2026), await invoice(2026)] == ["0289", "0290"]
+    assert [await invoice(2027), await invoice(2027)] == ["001", "002"]
+    assert await invoice(2028) == "001"
+    assert [seller_numbering.invoice_numbering_year("LIDER", y) for y in (2026, 2027)] == [0, 2027]
 
 
 def test_same_invoice_number_allowed_in_another_year():

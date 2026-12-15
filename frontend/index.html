@@ -10289,9 +10289,7 @@ function openSellerNumbering(id) {
       <input type="number" id="sn-invoice" class="form-input" min="1" step="1" inputmode="numeric" value="${no.next_invoice}"></div>
     <div class="form-group"><label class="form-label" for="sn-contract">Следующий договор (порядковый номер)</label>
       <input type="number" id="sn-contract" class="form-input" min="1" step="1" inputmode="numeric" value="${no.next_contract}"></div>
-    <div style="font-size:12px;color:var(--text3)">Сейчас следующими будут счёт № ${escHtml(no.next_invoice_label)} и договор № ${escHtml(no.next_contract_label)}. ${no.invoices_restart_yearly
-      ? 'С нового года счета начнутся с 001, договоры продолжат свой ряд.'
-      : 'С нового года номера не сбрасываются.'}</div>`,
+    <div style="font-size:12px;color:var(--text3)">Сейчас следующими будут счёт № ${escHtml(no.next_invoice_label)} и договор № ${escHtml(no.next_contract_label)}. С нового года счета начнутся с 001, договоры продолжат свой ряд.</div>`,
     async () => {
       const body = changedNumbering(no,
         document.getElementById('sn-invoice').value, document.getElementById('sn-contract').value);

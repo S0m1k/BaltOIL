@@ -214,12 +214,13 @@ async def get_numbering(db: AsyncSession, seller_id: uuid.UUID) -> dict:
     )).scalar_one_or_none() or 0
     return {
         "next_invoice": invoice_seq + 1,
-        "next_invoice_label": seller_numbering.format_invoice_number(seller.code, invoice_seq + 1),
+        "next_invoice_label": seller_numbering.format_invoice_number(
+            seller.code, invoice_seq + 1, now.year
+        ),
         "next_contract": contract_seq + 1,
         "next_contract_label": seller_numbering.format_contract_number(
             seller.contract_number_style, contract_seq + 1, month=now.month, year=now.year
         ),
-        "invoices_restart_yearly": not seller_numbering.is_legacy_seller(seller.code),
     }
 
 
@@ -247,7 +248,7 @@ async def set_next_invoice_number(
     )
     if last_issued is not None and next_number <= last_issued:
         raise ValidationError(
-            f"Счёт № {seller_numbering.format_invoice_number(seller.code, last_issued)} уже выпущен — "
+            f"Счёт № {seller_numbering.format_invoice_number(seller.code, last_issued, year)} уже выпущен — "
             f"укажите номер не меньше {last_issued + 1}"
         )
     log.info("audit action=seller.invoice_number_set actor_id=%s seller_id=%s next=%s",

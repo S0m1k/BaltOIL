@@ -76,7 +76,7 @@ class CounterSession:
 # ── Чистые правила нумерации ──────────────────────────────────────────────────
 
 def test_default_seller_keeps_legacy_counter_keys():
-    assert seller_numbering.invoice_counter_key("LIDER", 2027) == "INV"
+    assert seller_numbering.invoice_counter_key("LIDER", 2026) == "INV"
     assert seller_numbering.doc_counter_key("LIDER", "TTN", 2026) == "TTN-2026"
     assert seller_numbering.contract_counter_key("LIDER") == "GLOBAL"
     assert counter_key(TtnKind.COMPANY, 2026, "LIDER") == "ttn-2026"
