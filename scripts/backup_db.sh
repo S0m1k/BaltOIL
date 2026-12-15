@@ -3,7 +3,7 @@ set -euo pipefail
 
 BACKUP_DIR="${BACKUP_DIR:-/var/backups/baltoil}"
 TIMESTAMP=$(date +%Y%m%d_%H%M%S)
-DATABASES=("baltoil_auth" "baltoil_orders" "baltoil_delivery" "baltoil_chat")
+DATABASES=("baltoil_auth" "baltoil_orders" "baltoil_delivery" "baltoil_chat" "baltoil_notifications" "baltoil_calls")
 
 mkdir -p "$BACKUP_DIR"
 
