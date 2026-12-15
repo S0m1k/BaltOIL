@@ -106,13 +106,13 @@ def driver_report_xlsx(report: dict) -> bytes:
     ws.sheet_view.showGridLines = False
 
     # Title
-    ws.merge_cells("A1:H1")
+    ws.merge_cells("A1:I1")
     title_cell = ws["A1"]
     title_cell.value = "Отчёт водителя — доставленные заявки"
     title_cell.font  = _TITLE_FONT
     title_cell.alignment = _CENTER
 
-    ws.merge_cells("A2:H2")
+    ws.merge_cells("A2:I2")
     period = ws["A2"]
     period.value = (
         f"Период: {_fmt(report['period_from'])} — {_fmt(report['period_to'])}"
@@ -129,7 +129,7 @@ def driver_report_xlsx(report: dict) -> bytes:
         ("Доставлено заявок", report["total_orders"]),
         ("Объём, л",          report["total_volume_delivered"]),
     ]
-    ws.merge_cells(f"A{kpi_row}:H{kpi_row}")
+    ws.merge_cells(f"A{kpi_row}:I{kpi_row}")
     hdr = ws[f"A{kpi_row}"]
     hdr.value     = "Итоги"
     hdr.font      = _LABEL_FONT
@@ -140,14 +140,14 @@ def driver_report_xlsx(report: dict) -> bytes:
     for i, (label, value) in enumerate(kpis):
         r = kpi_row + 1 + i
         _cell(ws, r, 1, label, fill=_SUMMARY_FILL, bold=True)
-        ws.merge_cells(f"B{r}:H{r}")
+        ws.merge_cells(f"B{r}:I{r}")
         val_cell = _cell(ws, r, 2, value)
         val_cell.alignment = _LEFT
 
     # Orders table
     orders = report.get("orders", [])
     tbl_start = kpi_row + 1 + len(kpis) + 2
-    ws.merge_cells(f"A{tbl_start}:H{tbl_start}")
+    ws.merge_cells(f"A{tbl_start}:I{tbl_start}")
     hdr2 = ws[f"A{tbl_start}"]
     hdr2.value     = f"Заявки за период ({len(orders)})"
     hdr2.font      = _LABEL_FONT
@@ -157,7 +157,7 @@ def driver_report_xlsx(report: dict) -> bytes:
 
     col_hdr = tbl_start + 1
     _header_row(ws, ["Дата доставки", "Заявка №", "Вид", "№ ТТН", "Топливо", "Объём (л)",
-                     "Адрес", "Комментарий"],
+                     "Адрес", "Комментарий", "Отгрузил"],
                 row=col_hdr)
 
     # Секции по виду заявки (правки заказчика 2026-09-02): физлица, юрлица,
@@ -165,7 +165,7 @@ def driver_report_xlsx(report: dict) -> bytes:
     r = col_hdr
     for section_title, section_orders in _driver_report_sections(orders):
         r += 1
-        ws.merge_cells(f"A{r}:H{r}")
+        ws.merge_cells(f"A{r}:I{r}")
         sec = ws[f"A{r}"]
         sec.value     = f"{section_title} ({len(section_orders)})"
         sec.font      = _LABEL_FONT
@@ -185,6 +185,7 @@ def driver_report_xlsx(report: dict) -> bytes:
                   fill=_ARRIVAL_FILL, fmt="#,##0.00")
             _cell(ws, r, 7, o.get("delivery_address", ""), fill=_ARRIVAL_FILL)
             _cell(ws, r, 8, o.get("comment") or "", fill=_ARRIVAL_FILL)
+            _cell(ws, r, 9, o.get("seller_title") or "—", fill=_ARRIVAL_FILL)
 
         r += 1
         _cell(ws, r, 1, f"Итого: {section_title}", fill=_SUMMARY_FILL, bold=True)
@@ -196,7 +197,7 @@ def driver_report_xlsx(report: dict) -> bytes:
 
     # Шапка таблицы остаётся видимой при прокрутке.
     ws.freeze_panes = ws.cell(row=col_hdr + 1, column=1)
-    _set_col_widths(ws, [18, 16, 8, 22, 18, 14, 44, 40])
+    _set_col_widths(ws, [18, 16, 8, 22, 18, 14, 44, 40, 24])
 
     buf = io.BytesIO()
     wb.save(buf)
@@ -215,13 +216,13 @@ def inventory_report_xlsx(report: dict) -> bytes:
     ws.sheet_view.showGridLines = False
 
     # Title
-    ws.merge_cells("A1:I1")
+    ws.merge_cells("A1:J1")
     title_cell = ws["A1"]
     title_cell.value = "Сводный складской отчёт"
     title_cell.font  = _TITLE_FONT
     title_cell.alignment = _CENTER
 
-    ws.merge_cells("A2:I2")
+    ws.merge_cells("A2:J2")
     period_cell = ws["A2"]
     fuel_filter = report.get("fuel_type_filter")
     period_cell.value = (
@@ -235,7 +236,7 @@ def inventory_report_xlsx(report: dict) -> bytes:
 
     # Summary table
     row = 4
-    ws.merge_cells(f"A{row}:I{row}")
+    ws.merge_cells(f"A{row}:J{row}")
     sh = ws[f"A{row}"]
     sh.value     = "Сводка по видам топлива"
     sh.font      = _LABEL_FONT
@@ -259,7 +260,7 @@ def inventory_report_xlsx(report: dict) -> bytes:
     drivers = report.get("driver_summary", [])
     if drivers:
         row += 2
-        ws.merge_cells(f"A{row}:I{row}")
+        ws.merge_cells(f"A{row}:J{row}")
         dh0 = ws[f"A{row}"]
         dh0.value     = "Итоги по водителям"
         dh0.font      = _LABEL_FONT
@@ -276,7 +277,7 @@ def inventory_report_xlsx(report: dict) -> bytes:
 
     # Transactions table
     row += 2
-    ws.merge_cells(f"A{row}:I{row}")
+    ws.merge_cells(f"A{row}:J{row}")
     dh = ws[f"A{row}"]
     dh.value     = f"Детализация операций ({len(report.get('transactions', []))})"
     dh.font      = _LABEL_FONT
@@ -286,7 +287,7 @@ def inventory_report_xlsx(report: dict) -> bytes:
 
     row += 1
     _header_row(ws, ["Дата", "Тип", "Топливо", "Объём (л)",
-                      "Заявка №", "№ ТТН", "Клиент", "Водитель", "Поставщик / Накладная"],
+                      "Заявка №", "№ ТТН", "Клиент", "Водитель", "Поставщик / Накладная", "Отгрузил"],
                 row=row)
     for tx in report.get("transactions", []):
         row += 1
@@ -308,8 +309,9 @@ def inventory_report_xlsx(report: dict) -> bytes:
         supplier = tx.get("supplier_name") or ""
         invoice  = tx.get("invoice_number") or ""
         _cell(ws, row, 9, f"{supplier} {invoice}".strip() or "—", fill=fill)
+        _cell(ws, row, 10, tx.get("seller_title") or "—", fill=fill)
 
-    _set_col_widths(ws, [18, 10, 16, 14, 16, 22, 22, 22, 24])
+    _set_col_widths(ws, [18, 10, 16, 14, 16, 22, 22, 22, 24, 24])
 
     buf = io.BytesIO()
     wb.save(buf)

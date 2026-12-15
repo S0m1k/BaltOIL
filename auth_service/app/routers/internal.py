@@ -181,6 +181,7 @@ class BuyerSnapshotResponse(BaseModel):
     legal_address: str | None
     director_name: str | None
     delivery_address: str | None
+    no_contract: bool = False  # работает без договора — основание счёта другое
 
 
 @router.get(
@@ -212,6 +213,7 @@ async def get_buyer_snapshot(
             legal_address=org.legal_address or org.delivery_address,
             director_name=org.director_name,
             delivery_address=org.delivery_address,
+            no_contract=org.no_contract,
         )
 
     profile_result = await db.execute(
@@ -490,6 +492,7 @@ class LegalProfileResponse(BaseModel):
     director_name: str | None
     phone: str | None
     email: str | None
+    no_contract: bool = False  # order_service не формирует такой организации договор
 
 
 @router.get(
@@ -530,6 +533,7 @@ async def get_user_legal_profile(
             director_name=org.director_name,
             phone=None,
             email=org.billing_email or user.email,
+            no_contract=org.no_contract,
         )
 
     profile_result = await db.execute(

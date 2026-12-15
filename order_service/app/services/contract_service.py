@@ -25,6 +25,8 @@ from app.core.dependencies import TokenUser
 from app.core.exceptions import NotFoundError, ValidationError
 from app.core.media import resolve_media_path
 from app.models.contract import Contract, ContractMonthCounter, ContractStatus
+from app.models.seller import Seller
+from app.services import seller_numbering, seller_service
 from app.services.document_service import (  # переиспользуем Jinja+WeasyPrint
     _render_pdf,
     _short_sign_name,
@@ -43,20 +45,28 @@ _MONTHS_RU = (
 )
 
 
-# ── Нумерация NNN/MM ───────────────────────────────────────────────────────────
+# ── Нумерация договоров ─────────────────────────────────────────────────────────
 
 # Сквозной (не помесячный) счётчик номеров договоров: заказчик подтвердил, что
 # порядковый номер не сбрасывается каждый месяц (057/05 → 058/06 → 059/07),
 # /MM — это просто месяц подписания. Единый фиксированный ключ строки счётчика.
-_GLOBAL_CONTRACT_COUNTER_KEY = "GLOBAL"
+# Это стиль основного продавца (seq_slash_month, ключ "GLOBAL").
+#
+# 08.12.2026, Ирина: у второй нашей организации номер договора «номер-год»
+# (005-26), нумерация с нуля — стиль seq_dash_year, счётчик "{код}:{YYYY}"
+# обнуляется каждый год. Ключи и формат — в seller_numbering.
+_GLOBAL_CONTRACT_COUNTER_KEY = seller_numbering.LEGACY_CONTRACT_KEY
 
 
-async def _next_contract_number(db: AsyncSession) -> str:
-    """Атомарно выдать номер вида '058/06' (сквозной seq / номер месяца подписания)."""
+async def _next_contract_number(db: AsyncSession, seller: Seller) -> str:
+    """Атомарно выдать номер договора продавца: '058/06' или '005-26' (по его стилю)."""
     now = datetime.now(timezone.utc)
+    key = seller_numbering.contract_counter_key(
+        seller.code, seller.contract_number_style, now.year
+    )
     stmt = (
         pg_insert(ContractMonthCounter)
-        .values(month_key=_GLOBAL_CONTRACT_COUNTER_KEY, last_seq=1)
+        .values(month_key=key, last_seq=1)
         .on_conflict_do_update(
             index_elements=["month_key"],
             set_={"last_seq": ContractMonthCounter.last_seq + 1},
@@ -65,13 +75,16 @@ async def _next_contract_number(db: AsyncSession) -> str:
     )
     result = await db.execute(stmt)
     seq: int = result.scalar_one()
-    return f"{seq:03d}/{now.month:02d}"
+    return seller_numbering.format_contract_number(
+        seller.contract_number_style, seq, month=now.month, year=now.year
+    )
 
 
 async def _ensure_number_free(
-    db: AsyncSession, number: str, exclude_id: uuid.UUID | None = None
+    db: AsyncSession, seller_id: uuid.UUID, number: str, exclude_id: uuid.UUID | None = None
 ) -> None:
-    conds = [Contract.contract_number == number]
+    """Номер договора уникален в пределах продавца (у второго продавца свой ряд)."""
+    conds = [Contract.seller_id == seller_id, Contract.contract_number == number]
     if exclude_id is not None:
         conds.append(Contract.id != exclude_id)
     if (await db.execute(select(Contract.id).where(*conds))).first() is not None:
@@ -81,7 +94,10 @@ async def _ensure_number_free(
 # ── Реквизиты покупателя из auth_service ───────────────────────────────────────
 
 async def _fetch_buyer_legal_profile(
-    client_id: uuid.UUID, organization_id: uuid.UUID | None = None
+    client_id: uuid.UUID,
+    organization_id: uuid.UUID | None = None,
+    *,
+    missing_message: str = "У клиента не заполнены юридические реквизиты — договор сформировать нельзя",
 ) -> dict:
     """Полные юр-реквизиты для договора.
 
@@ -97,9 +113,7 @@ async def _fetch_buyer_legal_profile(
         async with httpx.AsyncClient(timeout=5.0) as client:
             r = await client.get(url, params=params, headers=headers)
         if r.status_code == 404:
-            raise ValidationError(
-                "У клиента не заполнены юридические реквизиты — договор сформировать нельзя"
-            )
+            raise ValidationError(missing_message)
         r.raise_for_status()
         return r.json()
     except ValidationError:
@@ -226,8 +240,14 @@ def _plus_five_years(d: date) -> date:
         return d.replace(year=d.year + 5, day=28)
 
 
-def _save_contract_pdf(client_id: uuid.UUID, contract_number: str, pdf_bytes: bytes) -> str:
+def _save_contract_pdf(
+    client_id: uuid.UUID, contract_number: str, pdf_bytes: bytes, seller_code: str | None = None
+) -> str:
+    # У не-исторического продавца код входит в имя файла: номера продавцов могут
+    # совпасть («001/06» у обоих), а PDF клиента лежит в одной папке.
     safe_name = re.sub(r"[^\w\-]", "_", contract_number) + ".pdf"
+    if seller_code and not seller_numbering.is_legacy_seller(seller_code):
+        safe_name = f"{seller_code}_{safe_name}"
     doc_dir = MEDIA_ROOT / "contracts" / str(client_id)
     doc_dir.mkdir(parents=True, exist_ok=True)
     file_path = doc_dir / safe_name
@@ -236,9 +256,19 @@ def _save_contract_pdf(client_id: uuid.UUID, contract_number: str, pdf_bytes: by
 
 
 async def get_active_contract(
-    db: AsyncSession, client_id: uuid.UUID, organization_id: uuid.UUID | None = None
+    db: AsyncSession,
+    client_id: uuid.UUID,
+    organization_id: uuid.UUID | None = None,
+    seller_id: uuid.UUID | None = None,
 ) -> Contract | None:
-    conds = [Contract.client_id == client_id, Contract.status == ContractStatus.ACTIVE]
+    """Активный договор на (продавец, клиент, организация); seller_id=None — продавец по умолчанию."""
+    if seller_id is None:
+        seller_id = await seller_service.get_default_id(db)
+    conds = [
+        Contract.seller_id == seller_id,
+        Contract.client_id == client_id,
+        Contract.status == ContractStatus.ACTIVE,
+    ]
     # Договор на организацию ищем по организации; legacy (без org) — по NULL.
     if organization_id is not None:
         conds.append(Contract.organization_id == organization_id)
@@ -254,16 +284,23 @@ async def get_active_contract(
 
 
 async def get_active_contract_by_org(
-    db: AsyncSession, organization_id: uuid.UUID
+    db: AsyncSession,
+    organization_id: uuid.UUID,
+    seller_id: uuid.UUID | None = None,
+    *,
+    any_seller: bool = False,
 ) -> Contract | None:
-    """Активный договор организации (любой участник-владелец). Для кнопки «Договор»
-    на карточке юрлица — ищем по organization_id, без привязки к client_id."""
+    """Активный договор организации с продавцом (по умолчанию — основной), любой
+    участник-владелец. Для кнопки «Договор» на карточке юрлица — ищем по
+    organization_id, без привязки к client_id."""
+    conds = [Contract.organization_id == organization_id, Contract.status == ContractStatus.ACTIVE]
+    if not any_seller:
+        if seller_id is None:
+            seller_id = await seller_service.get_default_id(db)
+        conds.append(Contract.seller_id == seller_id)
     result = await db.execute(
         select(Contract)
-        .where(
-            Contract.organization_id == organization_id,
-            Contract.status == ContractStatus.ACTIVE,
-        )
+        .where(*conds)
         .order_by(Contract.created_at.desc())
         .limit(1)
     )
@@ -328,6 +365,7 @@ def _build_contract_ctx(
     contract_number: str,
     signed_at: date,
     effective_until: date,
+    seller_row: Seller | None = None,
 ) -> dict:
     """Контекст для рендера contract.html — общий для создания и перегенерации."""
     return {
@@ -342,8 +380,8 @@ def _build_contract_ctx(
         "seller_sign_name": _short_sign_name(seller.get("director_name")),
         "buyer_sign_name":  _buyer_sign_name(buyer),
         "buyer_is_ip":      _is_sole_proprietor(buyer),
-        "seller_signature": seller_signature_data_uri(),
-        "seller_stamp":      seller_stamp_data_uri(),
+        "seller_signature": seller_signature_data_uri(seller_row),
+        "seller_stamp":      seller_stamp_data_uri(seller_row),
         # Родительный падеж для преамбулы "в лице ... кого" (правка 2026-06-24).
         "seller_title_genitive":    _title_genitive(seller.get("director_title")),
         "seller_director_genitive": _name_genitive(seller.get("director_name")),
@@ -354,6 +392,10 @@ def _build_contract_ctx(
 
 # ── Публичное API ───────────────────────────────────────────────────────────────
 
+class ContractNotNeeded(ValidationError):
+    """Организация работает без договора (галочка в карточке, 14.12.2026)."""
+
+
 async def create_contract(
     db: AsyncSession,
     client_id: uuid.UUID,
@@ -362,8 +404,14 @@ async def create_contract(
     *,
     contract_number: str | None = None,
     signed_at: date | None = None,
+    seller_id: uuid.UUID | None = None,
+    notify: bool = True,
 ) -> Contract:
-    """Сформировать договор поставки для юрлица.
+    """Сформировать договор поставки для юрлица от имени продавца.
+
+    seller_id — наша организация, с которой заключается договор (None — продавец
+    по умолчанию); нумерация и реквизиты — этого продавца. Продавец должен быть
+    активен (иначе 422).
 
     contract_number / signed_at — необязательные ручные значения (окно реквизитов
     при создании организации); без них — следующий номер по счётчику и сегодняшняя дата.
@@ -374,36 +422,50 @@ async def create_contract(
     """
     # Транзакционный advisory-lock по (клиент, организация) сериализует параллельные
     # создания договора (защита от гонки «два активных договора»). Снимается на commit.
+    seller_row = (
+        await seller_service.get_default(db) if seller_id is None
+        else await seller_service.require_active(db, seller_id)
+    )
+    seller_id = seller_row.id
     await db.execute(
         text("SELECT pg_advisory_xact_lock(hashtext(:k))"),
-        {"k": f"contract:{client_id}:{organization_id or ''}"},
+        {"k": f"contract:{seller_id}:{client_id}:{organization_id or ''}"},
     )
 
-    existing = await get_active_contract(db, client_id, organization_id)
+    existing = await get_active_contract(db, client_id, organization_id, seller_id)
     if existing is not None:
         log.info("audit action=contract.skip_existing client_id=%s org_id=%s number=%s",
                  client_id, organization_id, existing.contract_number)
         return existing
 
-    seller = await get_seller_snapshot(db)
+    seller = await get_seller_snapshot(db, seller_id)
     if not seller:
         raise ValidationError("Реквизиты продавца не заданы — договор сформировать нельзя")
     buyer = await _fetch_buyer_legal_profile(client_id, organization_id)
+    if buyer.get("no_contract"):
+        raise ContractNotNeeded(
+            "Организация работает без договора. Чтобы оформить договор, "
+            "снимите галочку «Без договора» в карточке организации"
+        )
 
     if contract_number:
-        await _ensure_number_free(db, contract_number)
+        await _ensure_number_free(db, seller_id, contract_number)
     else:
-        contract_number = await _next_contract_number(db)
+        contract_number = await _next_contract_number(db, seller_row)
     signed_at = signed_at or datetime.now(timezone.utc).date()
     effective_until = _plus_five_years(signed_at)
 
-    ctx = _build_contract_ctx(seller, buyer, contract_number, signed_at, effective_until)
+    ctx = _build_contract_ctx(
+        seller, buyer, contract_number, signed_at, effective_until, seller_row=seller_row
+    )
 
     # WeasyPrint — CPU-bound; в отдельный поток, чтобы не блокировать event loop.
     pdf_bytes = await asyncio.to_thread(_render_pdf, "contract.html", ctx)
-    file_path = _save_contract_pdf(client_id, contract_number, pdf_bytes)
+    file_path = _save_contract_pdf(client_id, contract_number, pdf_bytes, seller_row.code)
 
     contract = Contract(
+        seller_id=seller_id,
+        seller=seller_row,
         client_id=client_id,
         organization_id=organization_id,
         contract_number=contract_number,
@@ -416,12 +478,22 @@ async def create_contract(
         created_by_id=actor.id,
     )
     db.add(contract)
-    await db.flush()
+    try:
+        await db.flush()
+    except Exception:
+        # 11.12.2026: PDF уже на диске, а запись договора не прошла — не оставляем сироту.
+        try:
+            resolve_media_path(MEDIA_ROOT, file_path).unlink(missing_ok=True)
+        except (OSError, ValueError) as exc:
+            log.warning("contract.create: orphan pdf cleanup failed %s: %s", file_path, exc)
+        raise
 
     log.info("audit action=contract.created client_id=%s number=%s actor_id=%s",
              client_id, contract_number, actor.id)
 
-    await _notify_contract_created(contract, pdf_bytes)
+    # Массовое «прикрепление» организаций к продавцу шлёт уведомления не по каждому.
+    if notify:
+        await _notify_contract_created(contract, pdf_bytes)
     return contract
 
 
@@ -466,6 +538,27 @@ async def get_contract(db: AsyncSession, contract_id: uuid.UUID) -> Contract:
     return contract
 
 
+async def list_seller_org_contracts(db: AsyncSession, seller_id: uuid.UUID) -> list[Contract]:
+    """Активные договоры продавца на организации клиентов (по одному на организацию, свежий)."""
+    result = await db.execute(
+        select(Contract)
+        .where(
+            Contract.seller_id == seller_id,
+            Contract.status == ContractStatus.ACTIVE,
+            Contract.organization_id.is_not(None),
+        )
+        .order_by(Contract.created_at.desc())
+    )
+    seen: set[uuid.UUID] = set()
+    out: list[Contract] = []
+    for c in result.scalars().all():
+        if c.organization_id in seen:
+            continue
+        seen.add(c.organization_id)
+        out.append(c)
+    return out
+
+
 async def list_all_contracts(db: AsyncSession) -> list[Contract]:
     """Все договоры (для реестра, staff-only)."""
     result = await db.execute(select(Contract).order_by(Contract.created_at.desc()))
@@ -487,14 +580,15 @@ async def regenerate_contract(
     """
     old_file_path = contract.file_path
     if new_number is not None and new_number != contract.contract_number:
-        await _ensure_number_free(db, new_number, exclude_id=contract.id)
+        await _ensure_number_free(db, contract.seller_id, new_number, exclude_id=contract.id)
         contract.contract_number = new_number
 
     if new_signed_at is not None:
         contract.signed_at = new_signed_at
         contract.effective_until = _plus_five_years(new_signed_at)
 
-    seller = await get_seller_snapshot(db)
+    seller_row = await seller_service.require(db, contract.seller_id)
+    seller = await get_seller_snapshot(db, contract.seller_id)
     if not seller:
         raise ValidationError("Реквизиты продавца не заданы — договор сформировать нельзя")
     contract.seller_snapshot = seller
@@ -509,11 +603,14 @@ async def regenerate_contract(
     buyer = contract.buyer_snapshot
 
     ctx = _build_contract_ctx(
-        seller, buyer, contract.contract_number, contract.signed_at, contract.effective_until
+        seller, buyer, contract.contract_number, contract.signed_at, contract.effective_until,
+        seller_row=seller_row,
     )
 
     pdf_bytes = await asyncio.to_thread(_render_pdf, "contract.html", ctx)
-    file_path = _save_contract_pdf(contract.client_id, contract.contract_number, pdf_bytes)
+    file_path = _save_contract_pdf(
+        contract.client_id, contract.contract_number, pdf_bytes, seller_row.code
+    )
     contract.file_path = file_path
     if old_file_path and old_file_path != file_path:
         # Иначе после смены номера на диске остаётся PDF со старым номером.

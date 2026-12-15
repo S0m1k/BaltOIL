@@ -239,7 +239,14 @@ setTimeout(function () {
   select.form-input[size] option { padding: 8px 12px; cursor: pointer; }
   select.form-input[size] option:checked { background: var(--amber-dim); color: var(--amber); }
 
-  .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .form-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+  /* Жалоба 10.12.2026: на iPhone (~390px) ряд «Контактное лицо / Телефон» и кнопки
+     «Тип оплаты» вылезали за правый край — на узком экране в одну колонку/перенос */
+  @media (max-width: 560px) {
+    .form-row { grid-template-columns: minmax(0, 1fr); }
+    .radio-group { flex-wrap: wrap; }
+    .radio-label { flex: 1 1 100%; min-width: 0; text-align: center; }
+  }
 
   /* Кнопка показать/скрыть пароль */
   .pwd-toggle {
@@ -689,7 +696,22 @@ setTimeout(function () {
     letter-spacing: .2px; color: var(--text3); white-space: nowrap;
   }
   .orders-search-row { display: flex; gap: 8px; align-items: center; margin: 0 0 10px; }
-  .orders-search-row .form-input { flex: 1; min-width: 0; max-width: 520px; }
+  .orders-search-box { position: relative; flex: 1; min-width: 0; max-width: 640px; color: var(--text3); }
+  .orders-search-box svg { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); pointer-events: none; }
+  .orders-search-box .form-input { width: 100%; padding-left: 38px; border-color: var(--text3); }
+  .orders-search-box:focus-within { color: var(--amber); }
+  .orders-search-box:focus-within .form-input { border-color: var(--amber); }
+
+  /* Комментарий для бухгалтерии на доставленной заявке (14.12.2026): виден и в свёрнутой карточке */
+  .accounting-note {
+    display: flex; align-items: flex-start; gap: 12px;
+    margin: 0 18px 14px; padding: 12px 14px;
+    border: 2px solid var(--red); border-radius: 8px; background: rgba(239,68,68,.1);
+    font-size: 17px; line-height: 1.4; font-weight: 600; color: var(--text);
+  }
+  .accounting-note-mark { color: var(--red); font-size: 30px; line-height: 1; font-weight: 800; flex-shrink: 0; }
+  .accounting-note-label { display: block; font-size: 11px; font-weight: 500; color: var(--text2); margin-bottom: 2px; }
+  @media (max-width: 768px) { .accounting-note { margin: 0 12px 12px; font-size: 16px; } }
   .orders-search-hint { font-size: 12px; color: var(--text3); margin: -4px 0 10px 2px; }
   .order-fuel {
     font-size: 13px; color: var(--text2); flex: 1; min-width: 0;
@@ -818,6 +840,11 @@ setTimeout(function () {
   .driver-pick-empty { padding: 12px 14px; color: var(--text3); }
 
   textarea.form-input { resize: vertical; min-height: 80px; }
+  /* Жалоба 10.12.2026: длинный комментарий в заявке обрезался (textarea в 2 строки).
+     Поля комментариев растут по содержимому (autoGrowTextarea), максимум 60vh. */
+  textarea.autogrow { min-height: 4.6em; max-height: 60vh; overflow-y: auto; line-height: 1.5; }
+  /* Комментарий в карточке заявки — целиком, с переносами строк */
+  .comment-text { white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
 
   /* ── FUEL TYPES TAB ── */
   .fuel-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
@@ -1757,6 +1784,20 @@ setTimeout(function () {
     color: var(--text3); font-size: 11px; letter-spacing: 1px; text-transform: uppercase;
     background: linear-gradient(135deg, rgba(59,130,246,.08), rgba(16,185,129,.06));
   }
+  /* Наши организации (продавцы), 08.12.2026: без горизонтального переполнения на 375px */
+  #pane-legal-entity { overflow-x: hidden; }
+  #pane-legal-entity .form-row { flex-wrap: wrap; }
+  #pane-legal-entity .form-row > div { min-width: 140px; }
+  #pane-legal-entity input, #pane-legal-entity select, #pane-legal-entity textarea { max-width: 100%; box-sizing: border-box; }
+  .seller-card { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; }
+  .seller-card.is-selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+  .seller-card.is-off { opacity: .65; }
+  .seller-card-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+  .seller-chip { display: inline-block; font-size: 10px; font-weight: 700; border: 1px solid var(--border); border-radius: 10px; padding: 1px 8px; margin-left: 6px; color: var(--text3); white-space: nowrap; }
+  .seller-badge { display: inline-block; font-size: 10px; font-weight: 700; color: var(--accent); border: 1px solid var(--accent); border-radius: 10px; padding: 0 7px; margin-left: 6px; white-space: nowrap; vertical-align: middle; max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
+  .attach-list { max-height: 260px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; padding: 4px 8px; }
+  .attach-list label { display: flex; gap: 8px; align-items: flex-start; padding: 5px 0; font-size: 13px; cursor: pointer; word-break: break-word; }
+  #modal-body { overflow-x: hidden; }
 </style>
 <script>
 (function(m,e,t,r,i,k,a){m[i]=m[i]||function(){(m[i].a=m[i].a||[]).push(arguments)};m[i].l=1*new Date();for(var j=0;j<document.scripts.length;j++){if(document.scripts[j].src===r){return;}}k=e.createElement(t),a=e.getElementsByTagName(t)[0],k.async=1,k.src=r,a.parentNode.insertBefore(k,a)})(window,document,"script","https://mc.yandex.ru/metrika/tag.js","ym");
@@ -2059,6 +2100,7 @@ function ymGoal(n){try{if(window.ym)ym(85287763,'reachGoal',n);}catch(e){}}
     <button class="burger-btn" id="burger-btn" onclick="openBurger()" aria-label="Меню">☰</button>
     <div class="topbar-right">
       <button class="btn-theme" id="btn-theme" onclick="toggleTheme()" title="Тёмная/светлая тема" aria-label="Переключить тему"></button>
+      <button class="quick-chat-btn" id="quick-search-btn" onclick="openOrdersSearch()" title="Поиск по заявкам" aria-label="Поиск по заявкам"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 256 256" fill="currentColor" style="vertical-align:middle" aria-hidden="true"><path d="M229.66,218.34l-50.07-50.06a88.11,88.11,0,1,0-11.31,11.31l50.06,50.07a8,8,0,0,0,11.32-11.32ZM40,112a72,72,0,1,1,72,72A72.08,72.08,0,0,1,40,112Z"/></svg></button>
       <div class="quick-chat-wrap">
         <button class="quick-chat-btn" id="quick-chat-btn" onclick="switchTab('chat')" title="Перейти в чаты" aria-label="Чаты"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 256 256" fill="currentColor" style="vertical-align:middle"><path d="M128,24A104,104,0,0,0,36.18,176.88L24.83,210.93a16,16,0,0,0,20.24,20.24l34.05-11.35A104,104,0,1,0,128,24Zm-8,128H88a8,8,0,0,1,0-16h32a8,8,0,0,1,0,16Zm48-32H88a8,8,0,0,1,0-16h80a8,8,0,0,1,0,16Z"/></svg></button>
         <div class="quick-chat-badge" id="quick-chat-badge" style="display:none">0</div>
@@ -2110,6 +2152,20 @@ function ymGoal(n){try{if(window.ym)ym(85287763,'reachGoal',n);}catch(e){}}
 
     <!-- ORDERS TAB -->
     <div class="tab-pane active" id="pane-orders">
+      <!-- Поиск по всем заявкам (2026-11-09): номер, ТТН, адрес, контакт, название клиента.
+           Наверху вкладки и с лупой (14.12.2026, Ирина: «я не нашла поиск») -->
+      <div class="orders-search-row">
+        <div class="orders-search-box">
+          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 256 256" fill="currentColor" style="vertical-align:middle" aria-hidden="true"><path d="M229.66,218.34l-50.07-50.06a88.11,88.11,0,1,0-11.31,11.31l50.06,50.07a8,8,0,0,0,11.32-11.32ZM40,112a72,72,0,1,1,72,72A72.08,72.08,0,0,1,40,112Z"/></svg>
+          <input type="search" id="orders-search" class="form-input" autocomplete="off"
+                 placeholder="Поиск по заявкам: номер, ТТН, адрес, название, телефон"
+                 aria-label="Поиск по заявкам" oninput="onOrdersSearchInput()"
+                 onkeydown="if(event.key==='Escape')clearOrdersSearch()">
+        </div>
+        <button type="button" class="btn btn-sm btn-ghost" id="orders-search-clear"
+                style="display:none" onclick="clearOrdersSearch()">✕ Сбросить</button>
+      </div>
+      <div id="orders-search-hint" class="orders-search-hint" style="display:none"></div>
       <div class="toolbar">
         <div class="toolbar-title">Заявки</div>
         <div class="status-checkboxes" id="status-tab-group" style="display:flex;gap:0;border:1px solid var(--border);border-radius:8px;overflow:hidden">
@@ -2134,16 +2190,6 @@ function ymGoal(n){try{if(window.ym)ym(85287763,'reachGoal',n);}catch(e){}}
         <button class="kind-chip"        data-kind="ttn_l"      onclick="switchOrderKind('ttn_l')">Л</button>
         <button class="kind-chip"        data-kind="transport"  onclick="switchOrderKind('transport')">Перевозка</button>
       </div>
-      <!-- Поиск по всем заявкам (правка 2026-11-09): номер, ТТН, адрес, контакт, название клиента -->
-      <div class="orders-search-row">
-        <input type="search" id="orders-search" class="form-input" autocomplete="off"
-               placeholder="Поиск по заявкам: номер, ТТН, адрес, название, телефон"
-               aria-label="Поиск по заявкам" oninput="onOrdersSearchInput()"
-               onkeydown="if(event.key==='Escape')clearOrdersSearch()">
-        <button type="button" class="btn btn-sm btn-ghost" id="orders-search-clear"
-                style="display:none" onclick="clearOrdersSearch()">✕ Сбросить</button>
-      </div>
-      <div id="orders-search-hint" class="orders-search-hint" style="display:none"></div>
       <button id="orders-new-btn" class="btn btn-primary"
         style="width:100%;margin:4px 0 14px;font-size:15px;padding:14px;display:none"
         onclick="switchTab('create')">+ Новая заявка</button>
@@ -2193,9 +2239,19 @@ function ymGoal(n){try{if(window.ym)ym(85287763,'reachGoal',n);}catch(e){}}
               Разовый клиент — всегда физлицо, оплата по факту. Если телефон уже есть в базе — заявка привяжется к существующему клиенту.
             </div>
           </div>
+          <!-- «От организации» (08.12.2026, Ирина): наша организация-продавец. Видно, только
+               если активных продавцов больше одного; сразу выбрана основная (13.12.2026). -->
+          <div class="form-group" id="c-seller-group" style="display:none">
+            <label class="form-label">От организации</label>
+            <select id="c-seller" class="form-input" onchange="updatePricePreview()"></select>
+          </div>
           <div class="form-group">
             <label class="form-label">Комментарий менеджера (внутренний: водитель и сотрудники)</label>
-            <input type="text" id="c-manager-comment" class="form-input" placeholder="...">
+            <textarea id="c-manager-comment" class="form-input autogrow" rows="3" placeholder="..."></textarea>
+          </div>
+          <div class="form-group" id="c-accounting-group" style="display:none">
+            <label class="form-label">Комментарий для бухгалтерии (видят только админы)</label>
+            <textarea id="c-accounting-comment" class="form-input autogrow" rows="2" maxlength="2000" placeholder="После доставки будет показан крупно"></textarea>
           </div>
           <div class="form-group">
             <label class="form-label">Назначить водителя</label>
@@ -2345,7 +2401,7 @@ function ymGoal(n){try{if(window.ym)ym(85287763,'reachGoal',n);}catch(e){}}
 
         <div class="form-group">
           <label class="form-label">Комментарий клиента (виден всем)</label>
-          <textarea id="c-comment" class="form-input" placeholder="Дополнительные пожелания..."></textarea>
+          <textarea id="c-comment" class="form-input autogrow" rows="3" placeholder="Дополнительные пожелания..."></textarea>
         </div>
 
         <div id="create-error"></div>
@@ -2433,6 +2489,7 @@ function ymGoal(n){try{if(window.ym)ym(85287763,'reachGoal',n);}catch(e){}}
         <div class="toolbar-title" id="orgs-title">Организации</div>
         <input id="orgs-search" class="form-input" placeholder="Поиск по названию или ИНН" style="display:none;max-width:280px;margin-left:auto" oninput="onOrgSearchInput()">
         <button class="btn btn-sm btn-primary" id="orgs-add-btn" style="margin-left:auto" onclick="openCreateOrgModal()">+ Добавить организацию</button>
+        <button class="btn btn-sm btn-ghost" id="orgs-archive-btn" style="display:none" onclick="toggleOrgsArchive()">Архив</button>
         <button class="btn btn-sm btn-ghost" id="contracts-registry-btn" style="display:none" onclick="openContractsRegistry()">Реестр договоров</button>
       </div>
       <div id="orgs-list" style="display:flex;flex-direction:column;gap:10px">
@@ -2900,11 +2957,40 @@ function ymGoal(n){try{if(window.ym)ym(85287763,'reachGoal',n);}catch(e){}}
     <!-- LEGAL ENTITY (SELLER REQUISITES) TAB -->
     <div class="tab-pane" id="pane-legal-entity">
       <div class="users-toolbar">
-        <div class="toolbar-title">Реквизиты компании (продавца)</div>
-        <button class="btn btn-sm btn-ghost" onclick="loadLegalEntity()">↻ Обновить</button>
+        <div class="toolbar-title">Наши организации (продавцы)</div>
+        <button class="btn btn-sm btn-ghost" onclick="loadSellers()">↻ Обновить</button>
       </div>
+      <!-- 08.12.2026, Ирина: вторая наша организация. Список продавцов, у каждого свои
+           реквизиты, подпись/печать, нумерация счетов и договоров. -->
+      <div id="sellers-panel" style="max-width:760px;margin:10px 0 18px">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+          <div style="font-size:12px;color:var(--text3)">Выберите организацию, чтобы править её реквизиты, подпись и печать.</div>
+          <button class="btn btn-sm btn-primary" onclick="startNewSeller()">+ Добавить организацию</button>
+        </div>
+        <div id="sellers-list"><div class="loading"></div></div>
+      </div>
+      <div id="legal-entity-title" style="font-size:13px;font-weight:600;color:var(--text2);margin-top:6px"></div>
       <div id="legal-entity-info" style="margin:10px 0;font-size:12px;color:var(--text3)"></div>
       <form id="legal-entity-form" onsubmit="saveLegalEntity(event)" style="max-width:760px">
+        <fieldset id="seller-meta-fields" style="display:none;border:1px solid var(--border);border-radius:8px;padding:14px 16px;margin-bottom:14px">
+          <legend style="padding:0 8px;font-size:12px;color:var(--text3)">Организация в системе</legend>
+          <div class="form-row" style="display:flex;gap:10px">
+            <div style="flex:1"><label class="form-label">Название в списках *</label>
+              <input class="form-input" id="seller-title" maxlength="255" placeholder="ООО Вторая"></div>
+            <div style="flex:1"><label class="form-label">Код *</label>
+              <input class="form-input" id="seller-code" maxlength="12" placeholder="SZTK2" title="2–12 символов, латиница/цифры/_, первый — буква"></div>
+          </div>
+          <div class="form-row"><label class="form-label">Нумерация договоров</label>
+            <select class="form-input" id="seller-style"></select>
+            <div style="font-size:11px;color:var(--text3);margin-top:4px">Счета, ТТН и УПД у новой организации нумеруются с 0001. Смена стиля влияет только на следующие договоры.</div>
+          </div>
+          <label id="seller-make-default-row" style="display:none;gap:8px;align-items:center;font-size:13px;cursor:pointer;margin-top:8px">
+            <input type="checkbox" id="seller-make-default" checked> Сделать основной: новые заявки по умолчанию от неё
+          </label>
+          <div id="seller-meta-save-row" style="display:none">
+            <button type="button" class="btn btn-sm btn-ghost" onclick="saveSellerMeta()">Сохранить название и стиль</button>
+          </div>
+        </fieldset>
         <fieldset style="border:1px solid var(--border);border-radius:8px;padding:14px 16px;margin-bottom:14px">
           <legend style="padding:0 8px;font-size:12px;color:var(--text3)">Юридическое лицо</legend>
           <div class="form-row"><label class="form-label">Наименование *</label>
@@ -2916,6 +3002,10 @@ function ymGoal(n){try{if(window.ym)ym(85287763,'reachGoal',n);}catch(e){}}
               <input class="form-input" name="inn" required pattern="\d{10}|\d{12}" maxlength="12" title="10 или 12 цифр"></div>
             <div style="flex:1"><label class="form-label">КПП</label>
               <input class="form-input" name="kpp" pattern="\d{9}" maxlength="9" title="9 цифр"></div>
+          </div>
+          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:2px 0 12px">
+            <button type="button" class="btn btn-sm btn-ghost" id="seller-autofill-btn" onclick="autofillSellerRequisites()">Заполнить по ИНН и БИК</button>
+            <span id="seller-autofill-msg" style="font-size:12px;color:var(--text3)"></span>
           </div>
           <div class="form-row" style="display:flex;gap:10px">
             <div style="flex:1"><label class="form-label">ОГРН</label>
@@ -2977,14 +3067,14 @@ function ymGoal(n){try{if(window.ym)ym(85287763,'reachGoal',n);}catch(e){}}
         </div>
       </form>
 
-      <div style="max-width:760px;margin-top:18px;border:1px solid var(--border);border-radius:8px;padding:14px 16px">
+      <div id="seller-images-box" style="max-width:760px;margin-top:18px;border:1px solid var(--border);border-radius:8px;padding:14px 16px">
         <div style="font-size:13px;font-weight:600;color:var(--text2);margin-bottom:6px">Подпись и печать (факсимиле)</div>
-        <div style="font-size:11px;color:var(--text3);margin-bottom:12px">PNG/JPEG до 2 МБ. Выводятся на счёте и договоре.</div>
+        <div style="font-size:11px;color:var(--text3);margin-bottom:12px">PNG/JPEG до 2 МБ. На счёте и договоре печатается картинка из поля «Подпись директора» шириной 5 см — загружайте туда подпись вместе с печатью.</div>
         <div style="display:flex;gap:24px;flex-wrap:wrap">
           <div>
             <div style="font-size:12px;color:var(--text3);margin-bottom:4px">Подпись директора</div>
             <img id="seller-signature-preview" style="max-height:60px;display:none;background:#fff;border:1px solid var(--border);border-radius:4px;padding:4px;margin-bottom:6px">
-            <div style="display:flex;gap:6px;align-items:center">
+            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
               <input type="file" id="seller-signature-file" accept="image/png,image/jpeg" class="form-input" style="font-size:12px">
               <button class="btn btn-sm btn-ghost" onclick="uploadSellerImage('signature')">Загрузить</button>
               <button class="btn btn-sm btn-ghost" onclick="deleteSellerImage('signature')">Удалить</button>
@@ -2993,7 +3083,7 @@ function ymGoal(n){try{if(window.ym)ym(85287763,'reachGoal',n);}catch(e){}}
           <div>
             <div style="font-size:12px;color:var(--text3);margin-bottom:4px">Печать</div>
             <img id="seller-stamp-preview" style="max-height:60px;display:none;background:#fff;border:1px solid var(--border);border-radius:4px;padding:4px;margin-bottom:6px">
-            <div style="display:flex;gap:6px;align-items:center">
+            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
               <input type="file" id="seller-stamp-file" accept="image/png,image/jpeg" class="form-input" style="font-size:12px">
               <button class="btn btn-sm btn-ghost" onclick="uploadSellerImage('stamp')">Загрузить</button>
               <button class="btn btn-sm btn-ghost" onclick="deleteSellerImage('stamp')">Удалить</button>
@@ -3764,6 +3854,7 @@ const CHANGED_FIELD_LABELS = {
   comment:      'комментарий',
   driver:       'водитель',
   amount:       'сумма',
+  seller:       'организация',
 };
 
 const PAYMENT_LABELS = {
@@ -4387,6 +4478,9 @@ async function initApp() {
   const canCreate = role === 'client' || role === 'manager' || role === 'admin';
   document.getElementById('tab-create-btn').style.display   = canCreate ? '' : 'none';
   document.getElementById('tab-create-caret').style.display = canCreate ? '' : 'none';
+  // Комментарий для бухгалтерии в новой заявке — только админу (14.12.2026)
+  const accGroup = document.getElementById('c-accounting-group');
+  if (accGroup) accGroup.style.display = role === 'admin' ? '' : 'none';
   const ordersNewBtn = document.getElementById('orders-new-btn');
   if (ordersNewBtn) ordersNewBtn.style.display = canCreate ? '' : 'none';
   // Show manager-only fields in the form
@@ -4417,6 +4511,10 @@ async function initApp() {
   // Users tab — admin + manager only
   document.getElementById('tab-users-btn').style.display =
     (role === 'admin' || role === 'manager') ? '' : 'none';
+
+  // Лупа «поиск по заявкам»: клиенту «только чаты» заявки недоступны
+  const searchBtn = document.getElementById('quick-search-btn');
+  if (searchBtn) searchBtn.style.display = _isChatsOnly() ? 'none' : '';
 
   // Ссылка «Скачать приложение» (APK) — сотрудники и водители (2026-07-22)
   const appLink = document.getElementById('menu-app-link');
@@ -4564,12 +4662,13 @@ function switchTab(tab) {
     t.classList.toggle('active', t.dataset.tab === tab));
   document.querySelectorAll('.tab-pane').forEach(p =>
     p.classList.toggle('active', p.id === `pane-${tab}`));
+  if (tab === 'create') autoGrowAll(document.getElementById('pane-create'));
   // Sync burger menu active state
   document.querySelectorAll('.burger-nav-item').forEach(b =>
     b.classList.toggle('active', b.dataset.tab === tab));
 
   if (tab === 'orders')    loadOrders();
-  if (tab === 'create')    { loadClientSelectForOrder(); loadDriverSelectForOrder(); populateOrderFuelSelect(); initClientZoneMap(); }
+  if (tab === 'create')    { loadClientSelectForOrder(); loadDriverSelectForOrder(); populateOrderFuelSelect(); loadSellerSelectForOrder(); initClientZoneMap(); }
   if (tab === 'orgs')      loadMyOrganizations();
   if (tab === 'vehicles')  initVehicles();
   if (tab === 'trips')     loadTrips();
@@ -4582,7 +4681,7 @@ function switchTab(tab) {
   if (tab === 'profile')   loadProfile();
   if (tab === 'chat')      loadConversations();
   if (tab === 'users')     loadUsers();
-  if (tab === 'legal-entity') loadLegalEntity();
+  if (tab === 'legal-entity') loadSellers();
   if (tab === 'zones')       initZones();
   if (tab === 'transport')   loadTransportDirectory();
   // Stop chat poll when leaving the chat tab
@@ -5096,6 +5195,9 @@ async function _doPricePreview() {
   }
   const orgSel = document.getElementById('c-organization');
   if (orgSel && orgSel.value) body.organization_id = orgSel.value;
+  // Ставка НДС у наших организаций может различаться — считаем по выбранной (только staff)
+  const previewBody = withSellerId(body, isStaff, document.getElementById('c-seller')?.value);
+  Object.assign(body, previewBody);
 
   try {
     const r = await orderPost('/orders/preview-price', body);
@@ -5179,6 +5281,14 @@ function onOrdersSearchInput() {
   _orderSearchTimer = setTimeout(loadOrders, ORDERS_SEARCH_DEBOUNCE_MS);
 }
 
+// Лупа в шапке (14.12.2026): с любой вкладки — к полю поиска по заявкам
+function openOrdersSearch() {
+  switchTab('orders');
+  const input = document.getElementById('orders-search');
+  input?.scrollIntoView({ block: 'center' });
+  input?.focus();
+}
+
 function clearOrdersSearch() {
   const input = document.getElementById('orders-search');
   if (input) input.value = '';
@@ -5250,6 +5360,8 @@ async function loadOrders() {
     try { _allDrivers = await authGet('/users?role=driver&limit=200&include_inactive=true'); }
     catch (_) { /* не критично — покажем id */ }
   }
+  // Справочник наших организаций (бейдж у не основной, смена продавца в карточке); кэш
+  if (isStaff) await loadSellersList();
   syncOrderKindChips();
   const kindQs = _activeOrderKind ? `&kind=${_activeOrderKind}` : '';
   const search = _activeOrderSearch();
@@ -5510,6 +5622,51 @@ function _shipmentBadge(o) {
     : `<span style="font-size:10px;font-weight:700;color:var(--red);border:1px solid rgba(239,68,68,.4);border-radius:10px;padding:1px 8px;white-space:nowrap">Ждём оплату</span>`;
 }
 
+// Наша организация (продавец) в заявке, 08.12.2026. Бейдж в списке — только у НЕ основной.
+function _sellerBadgeHTML(o) {
+  if (!_isStaffRole()) return '';
+  const t = sellerBadgeText(o.seller, _sellers);
+  return t ? `<span class="seller-badge" title="От организации: ${escHtml(o.seller.title)}">${escHtml(t)}</span> ` : '';
+}
+
+// Карточка: staff видит «От организации» с карандашом (если есть из чего выбирать),
+// клиент — название только для чтения (счета придут от этого юрлица).
+function _sellerDetailHTML(o) {
+  if (!o.seller) return '';
+  const staff = _isStaffRole();
+  const canSwitch = canChangeOrderSeller(o, staff, _sellers);
+  const pencil = canSwitch ? _editPencilStaff(o, 'seller_id', 'Сменить нашу организацию') : '';
+  if (!staff && currentUser?.role !== 'client') return '';
+  return `<div class="detail-item"><div class="detail-label">От организации ${pencil}</div><div class="detail-value">${escHtml(o.seller.title)}</div></div>`;
+}
+
+// @pure:accounting-note
+// 14.12.2026, Ирина: комментарий для бухгалтерии видят только админы; у доставленной
+// заявки — крупно и с восклицательным знаком. '' — не показывать, 'field' — обычное
+// поле карточки, 'loud' — крупная плашка (видна и в свёрнутой карточке).
+function accountingNoteMode(order, role) {
+  if (role !== 'admin' || !order) return '';
+  const hasText = !!(order.accounting_comment || '').trim();
+  return hasText && order.status === 'delivered' ? 'loud' : 'field';
+}
+// @end:accounting-note
+
+function _accountingPencil(o) {
+  return `<button class="btn-icon" title="Изменить комментарий для бухгалтерии" style="border:none;background:none;cursor:pointer;color:var(--text3);padding:0 2px;vertical-align:middle"
+    onclick="event.stopPropagation();promptEditOrderField('${o.id}','accounting_comment')">${icon('pencil-simple',12)}</button>`;
+}
+function _accountingLoudHTML(o) {
+  if (accountingNoteMode(o, currentUser?.role) !== 'loud') return '';
+  return `<div class="accounting-note" role="note">
+    <span class="accounting-note-mark" aria-hidden="true">!</span>
+    <span style="min-width:0"><span class="accounting-note-label">Для бухгалтерии ${_accountingPencil(o)}</span><span class="comment-text">${escHtml(o.accounting_comment)}</span></span>
+  </div>`;
+}
+function _accountingFieldHTML(o) {
+  if (accountingNoteMode(o, currentUser?.role) !== 'field') return '';
+  return `<div class="detail-item"><div class="detail-label">Комментарий для бухгалтерии (только админы) ${_accountingPencil(o)}</div><div class="detail-value comment-text">${o.accounting_comment ? escHtml(o.accounting_comment) : '<span style="color:var(--text3)">—</span>'}</div></div>`;
+}
+
 function orderCardHTML(o) {
   const statusLabel = STATUS_LABELS[o.status] || o.status;
   const fuelLabel   = FUEL_LABELS[o.fuel_type] || o.fuel_type;
@@ -5552,8 +5709,8 @@ function orderCardHTML(o) {
       ${_changedMark(o)}
       ${_commentMark(o)}
       ${isStaff ? _payIcon(o) : ''}
-      <div class="order-number">${o.order_number}${isStaff && o.ttn_number ? `<span class="order-ttn" title="Номер ТТН">${escHtml(o.ttn_number)}</span>` : ''}</div>
-      <div class="order-fuel">${o.buyer_name ? `<strong>${escHtml(o.buyer_name)}</strong> · ` : ''}${fuelLabel} · ${o.delivery_address ? escHtml(o.delivery_address) : 'адрес уточняется'}</div>
+      <div class="order-number">${o.order_number}${isStaff && o.ttn_number ? `<span class="order-ttn" title="ТТН ${escHtml(ttnShipperText(o.ttn_number, o.seller?.title))}">${escHtml(o.ttn_number)}</span>` : ''}</div>
+      <div class="order-fuel">${o.buyer_name ? `<strong>${escHtml(o.buyer_name)}</strong> · ` : ''}${_sellerBadgeHTML(o)}${fuelLabel} · ${o.delivery_address ? escHtml(o.delivery_address) : 'адрес уточняется'}</div>
       <div class="order-volume">
         ${Number(o.volume_requested).toLocaleString('ru')} л
         ${o.volume_delivered != null ? `<span style="color:var(--green);margin-left:4px">/ факт: ${Number(o.volume_delivered).toLocaleString('ru')} л</span>` : ''}
@@ -5562,10 +5719,12 @@ function orderCardHTML(o) {
       ${_shipmentBadge(o)}
       <span class="status-badge status-${o.status}">${statusLabel}</span>
     </div>
+    ${_accountingLoudHTML(o)}
     <div class="order-body" id="body-${o.id}">
       <div class="order-details-grid">
         ${isStaff ? `<div class="detail-item"><div class="detail-label">ID заявки</div><div class="detail-value">${uuidCell(o.id)}</div></div>` : ''}
         ${(o.buyer_name || _canEditOrgOf(o)) ? `<div class="detail-item"><div class="detail-label">Заказчик ${_orgEditPencil(o)}</div><div class="detail-value">${escHtml(o.buyer_name || 'Физлицо')}</div></div>` : ''}
+        ${_sellerDetailHTML(o)}
         ${isStaff ? `<div class="detail-item"><div class="detail-label">Клиент (ID)</div><div class="detail-value">${uuidCell(o.client_id)}</div></div>` : ''}
         <div class="detail-item"><div class="detail-label">Топливо ${_editPencil(o,'fuel_type')}</div><div class="detail-value">${fuelLabel}</div></div>
         <div class="detail-item"><div class="detail-label">Объём заказан ${_editPencil(o,'volume_requested')}</div><div class="detail-value">${Number(o.volume_requested).toLocaleString('ru')} л</div></div>
@@ -5576,13 +5735,14 @@ function orderCardHTML(o) {
         ${(o.delivery_cost != null || isStaff || (!driverHidesMoney && fuelCost != null)) ? `<div class="detail-item"><div class="detail-label">Стоимость доставки ${_editPencilStaff(o,'delivery_cost')}</div><div class="detail-value">${o.delivery_cost != null ? fmtRub(o.delivery_cost) + ' ₽' : '—'}</div></div>` : ''}
         <div class="detail-item"><div class="detail-label">Желаемая дата ${_editPencil(o,'desired_date')}</div><div class="detail-value">${o.desired_date ? new Date(o.desired_date).toLocaleDateString('ru-RU') : '—'}</div></div>
         ${(o.contact_person_name || o.contact_person_phone || isStaff || _canEditContactOf(o)) ? `<div class="detail-item"><div class="detail-label">Контакт для приёмки ${_editPencilContact(o,'contact_person_name','Изменить имя контакта')}${_editPencilContact(o,'contact_person_phone','Изменить телефон контакта')}</div><div class="detail-value">${(o.contact_person_name || o.contact_person_phone) ? `${escHtml(o.contact_person_name || '')}${o.contact_person_phone ? ` · <a href="tel:${escHtml(o.contact_person_phone)}" style="color:var(--accent)">${escHtml(o.contact_person_phone)}</a>` : ''}` : '<span style="color:var(--text3)">не указан</span>'}</div></div>` : ''}
-        ${isStaff && o.ttn_number ? `<div class="detail-item"><div class="detail-label">Номер ТТН</div><div class="detail-value" style="font-family:monospace">${escHtml(o.ttn_number)}</div></div>` : ''}
+        ${isStaff && o.ttn_number ? `<div class="detail-item"><div class="detail-label">Номер ТТН</div><div class="detail-value"><span style="font-family:monospace">${escHtml(o.ttn_number)}</span>${o.seller ? `<div style="font-size:12px;color:var(--text3)">отгрузил ${escHtml(o.seller.title)}</div>` : ''}</div></div>` : ''}
         ${!driverHidesMoney ? `<div class="detail-item"><div class="detail-label">Оплата</div><div class="detail-value">${PAYMENT_LABELS[o.payment_type] || o.payment_type}</div></div>` : ''}
         ${!driverHidesMoney && (o.expected_amount != null || o.final_amount != null) ? `<div class="detail-item"><div class="detail-label">Суммы</div><div class="detail-value">${o.expected_amount != null ? `Ожидалось: ${fmtRub(o.expected_amount)} ₽` : ''}${o.final_amount != null ? ` &nbsp; Факт: <strong>${fmtRub(o.final_amount)} ₽</strong>` : ''}</div></div>` : ''}
         ${priceFormulaHTML(o, driverHidesMoney)}
         ${isStaff && o.driver_id ? `<div class="detail-item"><div class="detail-label">Водитель</div><div class="detail-value">${escHtml(_driverNameById(o.driver_id))}</div></div>` : ''}
-        ${(o.client_comment || isStaff || _canEditContactOf(o)) ? `<div class="detail-item" style="${_commentHighlightStyle(o)}"><div class="detail-label">Комментарий клиента ${_editPencilContact(o,'client_comment')}</div><div class="detail-value">${o.client_comment ? escHtml(o.client_comment) : '<span style="color:var(--text3)">—</span>'}</div></div>` : ''}
-        ${(o.manager_comment || isStaff || _canEditContactOf(o)) && currentUser?.role !== 'client' ? `<div class="detail-item" style="${_commentHighlightStyle(o)}"><div class="detail-label">Комментарий менеджера (внутренний) ${_editPencilContact(o,'manager_comment')}</div><div class="detail-value">${o.manager_comment ? escHtml(o.manager_comment) : '<span style="color:var(--text3)">—</span>'}</div></div>` : ''}
+        ${(o.client_comment || isStaff || _canEditContactOf(o)) ? `<div class="detail-item" style="${_commentHighlightStyle(o)}"><div class="detail-label">Комментарий клиента ${_editPencilContact(o,'client_comment')}</div><div class="detail-value comment-text">${o.client_comment ? escHtml(o.client_comment) : '<span style="color:var(--text3)">—</span>'}</div></div>` : ''}
+        ${(o.manager_comment || isStaff || _canEditContactOf(o)) && currentUser?.role !== 'client' ? `<div class="detail-item" style="${_commentHighlightStyle(o)}"><div class="detail-label">Комментарий менеджера (внутренний) ${_editPencilContact(o,'manager_comment')}</div><div class="detail-value comment-text">${o.manager_comment ? escHtml(o.manager_comment) : '<span style="color:var(--text3)">—</span>'}</div></div>` : ''}
+        ${_accountingFieldHTML(o)}
         ${_ackCommentButtonHTML(o)}
         ${_shipmentControlsHTML(o)}
         ${o.rejection_reason ? `<div class="detail-item"><div class="detail-label">Причина отклонения</div><div class="detail-value" style="color:var(--red)">${escHtml(o.rejection_reason)}</div></div>` : ''}
@@ -5943,6 +6103,30 @@ function _filenameFromDisposition(r, fallback) {
   return fallback;
 }
 
+// Реквизиты организации файлом Word (14.12.2026)
+async function downloadRequisites(path, btn) {
+  if (btn) btn.disabled = true;
+  try {
+    const r = await fetch(`${ORDER_URL}${path}`, {
+      headers: { Authorization: `Bearer ${localStorage.getItem('access_token')}` },
+    });
+    if (!r.ok) {
+      let detail = `Ошибка ${r.status}`;
+      try { detail = (await r.json()).detail || detail; } catch (_) { /* ответ без JSON */ }
+      throw new Error(detail);
+    }
+    const a = document.createElement('a');
+    a.download = _filenameFromDisposition(r, 'Реквизиты.docx');
+    a.href = URL.createObjectURL(await r.blob());
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  } catch (e) {
+    toast('Не удалось скачать реквизиты: ' + e.message, 'error');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
 function downloadDoc(orderId, docId) {
   const token = localStorage.getItem('access_token');
   const url = `${ORDER_URL}/orders/${orderId}/documents/${docId}/download`;
@@ -6023,15 +6207,46 @@ function downloadContractExport(contractId) {
 }
 
 // ── Договор организации (кнопка «Договор» на карточке юрлица, правки 2026-06-23) ──
+// Галочка «Без договора» (14.12.2026, Ирина: «не все организации работают по договору»)
+function _noContractCheckboxHTML(orgId, checked) {
+  return `<label style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;margin-bottom:14px;font-size:13px">
+    <input type="checkbox" ${checked ? 'checked' : ''} onchange="setOrgNoContract('${orgId}',this)" style="margin-top:3px">
+    <span>Без договора<span style="display:block;font-size:11px;color:var(--text3)">Договор не формируется, в счёте основанием указывается номер заявки.</span></span>
+  </label>`;
+}
+
+async function setOrgNoContract(orgId, box) {
+  box.disabled = true;
+  try {
+    const org = await api(`${AUTH_URL}/organizations/${orgId}/no-contract`, {
+      method: 'PUT', body: JSON.stringify({ no_contract: box.checked }),
+    });
+    _myOrgs = _myOrgs.map(x => x.id === orgId ? { ...x, no_contract: org.no_contract } : x);
+    closeModal();
+    toast(org.no_contract ? 'Организация работает без договора' : 'Организация работает по договору');
+    loadMyOrganizations();
+  } catch (e) {
+    box.checked = !box.checked;
+    box.disabled = false;
+    toast(e.message, 'error');
+  }
+}
+
 async function openOrgContract(orgId) {
   const isStaff = currentUser?.role === 'admin' || currentUser?.role === 'manager';
+  // Запрос договора сам его создаёт — у организации «без договора» не запрашиваем
+  if ((_myOrgs || []).find(x => x.id === orgId)?.no_contract) {
+    openModal('Договор', isStaff ? _noContractCheckboxHTML(orgId, true)
+      : '<div class="empty-state">Организация работает без договора</div>', null);
+    return;
+  }
   openModal('Договор', '<div class="empty-state"><div class="loading"></div></div>', null);
   let c;
   try {
     c = await orderGet(`/organizations/${orgId}/contract`);
   } catch (e) {
     document.getElementById('modal-body').innerHTML =
-      `<div class="inline-error">${escHtml(e.message || 'Не удалось получить договор')}</div>`;
+      `${isStaff ? _noContractCheckboxHTML(orgId, false) : ''}<div class="inline-error">${escHtml(e.message || 'Не удалось получить договор')}</div>`;
     return;
   }
   const dateStr = c.signed_at ? new Date(c.signed_at).toLocaleDateString('ru-RU')
@@ -6054,10 +6269,13 @@ async function openOrgContract(orgId) {
   document.getElementById('modal-body').innerHTML = `
     <div style="display:flex;flex-direction:column;gap:6px;margin-bottom:14px">
       <div><span style="color:var(--text3);font-size:12px">Номер:</span> <strong style="font-family:monospace">${escHtml(c.contract_number)}</strong></div>
+      ${c.seller ? `<div><span style="color:var(--text3);font-size:12px">Организация (наша):</span> ${escHtml(c.seller.title)}</div>` : ''}
+      ${_orgContractsOtherLine(orgId, c)}
       <div><span style="color:var(--text3);font-size:12px">Дата:</span> ${dateStr}</div>
       <div><span style="color:var(--text3);font-size:12px">Статус:</span> ${c.status === 'active' ? 'действующий' : escHtml(c.status)}</div>
     </div>
     ${regenFields}
+    ${isStaff ? _noContractCheckboxHTML(orgId, false) : ''}
     <div style="display:flex;gap:8px;flex-wrap:wrap">
       <button class="btn btn-sm btn-primary-outline" onclick="downloadContractPdf('${c.id}')">${icon('file-text',14)} Посмотреть PDF</button>
       ${isStaff ? `<button class="btn btn-sm btn-ghost" onclick="downloadContractExport('${c.id}')">${icon('microsoft-excel-logo',14)} Word</button>` : ''}
@@ -6101,14 +6319,15 @@ async function openContractsRegistry() {
     return `<tr>
       <td style="font-family:monospace">${escHtml(r.contract_number)}</td>
       <td>${escHtml(r.organization_name || '—')}</td>
+      <td>${escHtml(r.seller_title || '—')}</td>
       <td>${dateStr}</td>
     </tr>`;
   }).join('');
   document.getElementById('modal-body').innerHTML = `
-    <table class="table" style="width:100%">
-      <thead><tr><th>Номер</th><th>Организация</th><th>Дата</th></tr></thead>
+    <div style="overflow-x:auto"><table class="table" style="width:100%">
+      <thead><tr><th>Номер</th><th>Организация</th><th>Организация (наша)</th><th>Дата</th></tr></thead>
       <tbody>${trs}</tbody>
-    </table>`;
+    </table></div>`;
 }
 
 async function contractSendEmail(contractId, btn) {
@@ -6422,8 +6641,26 @@ async function promptEditOrderField(orderId, field) {
     // CRM-39: staff правит оба комментария прямо в карточке. Пустое поле = очистить.
     const isMgr = field === 'manager_comment';
     title = isMgr ? 'Изменить комментарий менеджера' : 'Изменить комментарий клиента';
-    inputHtml = `<textarea id="eof-value" class="form-input" rows="3">${escHtml(order[field] || '')}</textarea>
+    inputHtml = `<textarea id="eof-value" class="form-input autogrow" rows="3">${escHtml(order[field] || '')}</textarea>
       <div style="font-size:11px;color:var(--text3);margin-top:4px">${isMgr ? 'Внутренний комментарий: видят водитель и сотрудники, клиент — нет.' : 'Виден всем участникам заявки.'} Пустое поле очистит комментарий.</div>`;
+  } else if (field === 'accounting_comment') {
+    title = 'Комментарий для бухгалтерии';
+    inputHtml = `<textarea id="eof-value" class="form-input autogrow" rows="3" maxlength="2000">${escHtml(order.accounting_comment || '')}</textarea>
+      <div style="font-size:11px;color:var(--text3);margin-top:4px">Видят только администраторы. Когда заявка доставлена, показывается крупно. Пустое поле уберёт комментарий.</div>`;
+  } else if (field === 'seller_id') {
+    // Перенос на другую нашу организацию (14.12.2026): старый счёт аннулируется,
+    // новый выпускает сервер — со следующим номером выбранной организации
+    title = 'Изменить организацию (от кого заявка)';
+    let issued;
+    try { issued = await orderGet(`/orders/${orderId}/documents`); }
+    catch (e) { toast(e.message, 'error'); return; }
+    const transfer = sellerTransferInfo(issued, order.paid_total);
+    if (transfer.blocked) { toast(transfer.blocked, 'error'); return; }
+    const list = activeSellers(await loadSellersList(true));
+    const opts = list.map(s => `<option value="${s.id}" ${s.id === order.seller_id ? 'selected' : ''}>${escHtml(s.title)}${s.is_default ? ' — основная' : ''}</option>`).join('');
+    inputHtml = `<select id="eof-value" class="form-input">${opts}</select>
+      ${transfer.notes.map(n => `<div style="font-size:12px;color:var(--amber);margin-top:6px">${escHtml(n)}</div>`).join('')}
+      <div style="font-size:11px;color:var(--text3);margin-top:6px">Счета и договор по заявке будут от выбранной организации. Если у организаций разная ставка НДС, сумма заявки пересчитается.</div>`;
   } else if (field === 'contact_person_name') {
     title = 'Изменить контактное лицо';
     inputHtml = `<input type="text" id="eof-value" class="form-input" maxlength="120" value="${escHtml(order.contact_person_name || '')}" placeholder="ФИО принимающего">
@@ -6436,12 +6673,12 @@ async function promptEditOrderField(orderId, field) {
 
   openModal(`${title} · ${order.order_number}`,
     `<div class="form-group">${inputHtml}</div>
-     ${order.status === 'accepted' && currentUser?.role !== 'driver'
+     ${order.status === 'accepted' && currentUser?.role !== 'driver' && field !== 'accounting_comment'
         ? '<div style="font-size:11px;color:var(--amber)">Заявка уже принята водителем — он получит запрос на подтверждение изменений.</div>' : ''}`,
     async () => {
       const raw = document.getElementById('eof-value').value;
       // Поля, которые можно очистить пустым значением (CRM-39)
-      const _clearable = ['delivery_cost', 'client_comment', 'manager_comment',
+      const _clearable = ['delivery_cost', 'client_comment', 'manager_comment', 'accounting_comment',
                           'contact_person_name', 'contact_person_phone'];
       if (!_clearable.includes(field) && !raw) { toast('Укажите значение', 'error'); return; }
       const body = {};
@@ -6460,6 +6697,9 @@ async function promptEditOrderField(orderId, field) {
         if (isNaN(v) || v <= 0) { toast('Укажите цену за литр', 'error'); return; }
         // Бэкенд хранит бандл expected_amount = топливо + доставка
         body.expected_amount = _fuelEditTotal(v, Number(order.volume_requested) || 0, Number(order.delivery_cost || 0));
+      } else if (field === 'seller_id') {
+        if (raw === order.seller_id) { closeModal(); return; }
+        body.seller_id = raw;
       } else if (field === 'desired_date') {
         // Полдень UTC — не даёт дате «съехать» на день назад при toISOString() (см. форму создания).
         body[field] = new Date(raw + 'T12:00:00Z').toISOString();
@@ -6472,7 +6712,13 @@ async function promptEditOrderField(orderId, field) {
         toast('Заявка обновлена');
         await reloadOrdersKeepOpen(orderId);
       } catch (e) {
-        toast(e.message, 'error');
+        if (field === 'seller_id') {
+          const forbidden = /недоступн|forbidden|доступ/i.test(e.message || '');
+          toast(forbidden ? 'Организацию заявки могут менять только менеджер и администратор'
+                          : e.message, 'error');
+        } else {
+          toast(e.message, 'error');
+        }
       }
     }
   );
@@ -6568,7 +6814,13 @@ async function duplicateOrder(orderId) {
     loadClientSelectForOrder(),
     loadDriverSelectForOrder(),
     populateOrderFuelSelect(),
+    loadSellerSelectForOrder(),
   ]);
+
+  // Продавец (наша организация) переносится из исходной заявки (08.12.2026): бэкенд
+  // при дублировании сам этого не делает. Тип оплаты по-прежнему решает payment-ctx.
+  const sellerSel = document.getElementById('c-seller');
+  if (sellerSel) sellerSel.value = sellerSelectionForDuplicate(order, _sellers);
 
   const titleEl = document.getElementById('create-form-title');
   if (titleEl) titleEl.textContent = `Новая заявка (дублирована из ${order.order_number})`;
@@ -6643,7 +6895,7 @@ async function duplicateOrder(orderId) {
   if (phoneEl) phoneEl.value = order.contact_person_phone || '';
 
   const commentEl = document.getElementById('c-manager-comment');
-  if (commentEl) commentEl.value = order.manager_comment || '';
+  if (commentEl) { commentEl.value = order.manager_comment || ''; autoGrowTextarea(commentEl); }
 
   await _duplicateCarryManualPrice(order);
 
@@ -6754,7 +7006,7 @@ function promptDeliver(orderId) {
     ${tankBlock}
     <div class="form-group">
       <label class="form-label">Комментарий (необязательно)</label>
-      <textarea id="md-comment" class="form-input" rows="2" placeholder="Попадёт в отчёт: недолив, замечания по адресу и т.п."></textarea>
+      <textarea id="md-comment" class="form-input autogrow" rows="3" placeholder="Попадёт в отчёт: недолив, замечания по адресу и т.п."></textarea>
     </div>
     ${paymentBlock}`,
     async () => {
@@ -7246,6 +7498,21 @@ async function refreshPaymentRadios() {
   await renderPaymentRadios(cid, orgId);
 }
 
+// Список «От организации» в форме заявки (staff). Показываем, только если активных > 1.
+async function loadSellerSelectForOrder() {
+  const group = document.getElementById('c-seller-group');
+  const sel = document.getElementById('c-seller');
+  if (!group || !sel) return;
+  const isStaff = currentUser?.role === 'manager' || currentUser?.role === 'admin';
+  if (!isStaff) { group.style.display = 'none'; return; }
+  const list = activeSellers(await loadSellersList(true));
+  const current = sel.value;
+  sel.innerHTML = list.map(s =>
+    `<option value="${s.id}">${escHtml(s.title)}${s.is_default ? ' — основная' : ''}</option>`).join('');
+  sel.value = preselectedSellerId(list, current);
+  group.style.display = sellerFieldVisible(isStaff, list) ? '' : 'none';
+}
+
 async function loadClientSelectForOrder() {
   const isStaff = currentUser?.role === 'manager' || currentUser?.role === 'admin';
   if (!isStaff) {
@@ -7493,6 +7760,7 @@ async function loadOrganizationSelectForOrder(userId, orgOnly = false) {
 // MY ORGANIZATIONS (клиент)
 // ═══════════════════════════════════════════════════════════════
 let _myOrgs = [];
+let _orgsShowArchive = false;  // staff: показан архив клиентских организаций (13.12.2026)
 let _orgSearchTimer = null;
 
 function _isOrgStaff() {
@@ -7514,18 +7782,29 @@ async function loadMyOrganizations() {
   // Кнопку добавления видят все: клиент заводит свои юрлица, staff — на клиента
   if (addBtn)   addBtn.style.display = '';
   if (registryBtn) registryBtn.style.display = staff ? '' : 'none';
+  const archiveBtn = document.getElementById('orgs-archive-btn');
+  if (!staff) _orgsShowArchive = false;
+  if (archiveBtn) {
+    archiveBtn.style.display = staff ? '' : 'none';
+    archiveBtn.textContent = _orgsShowArchive ? '← К рабочим' : 'Архив';
+  }
+  if (titleEl && _orgsShowArchive) titleEl.textContent = 'Архив организаций';
 
   el.innerHTML = '<div class="empty-state"><div class="loading"></div></div>';
   try {
     let path = '/organizations';
     if (staff) {
       const q = (searchEl?.value || '').trim();
-      if (q) path += `?search=${encodeURIComponent(q)}`;
+      const qs = new URLSearchParams();
+      if (q) qs.set('search', q);
+      if (_orgsShowArchive) qs.set('archived', 'true');
+      if ([...qs].length) path += `?${qs}`;
     }
     _myOrgs = await authGet(path);
+    if (staff) await loadOrgSellerMap();
     if (!_myOrgs.length) {
       el.innerHTML = staff
-        ? `<div class="empty-state">Организаций не найдено.</div>`
+        ? `<div class="empty-state">${_orgsShowArchive ? 'В архиве пусто.' : 'Организаций не найдено.'}</div>`
         : `<div class="empty-state">У вас пока нет организаций. Добавьте юрлицо по ИНН, чтобы оформлять заявки от его имени.</div>`;
       return;
     }
@@ -7533,6 +7812,32 @@ async function loadMyOrganizations() {
   } catch (e) {
     el.innerHTML = `<div class="inline-error">${escHtml(e.message)}</div>`;
   }
+}
+
+// Договоры организаций по нашим организациям (staff, из реестра): organization_id → [{title,number}]
+let _orgSellerMap = {};
+async function loadOrgSellerMap() {
+  _orgSellerMap = {};
+  try {
+    const rows = await orderGet('/contracts');
+    (rows || []).forEach(r => {
+      if (!r.organization_id || r.status === 'terminated') return;
+      (_orgSellerMap[r.organization_id] = _orgSellerMap[r.organization_id] || [])
+        .push({ title: r.seller_title, number: r.contract_number });
+    });
+  } catch (_) { /* подпись необязательна */ }
+}
+function _orgSellersLineHTML(orgId) {
+  const items = _orgSellerMap[orgId] || [];
+  const line = sellerTitlesLine(items.map(i => i.title));
+  if (!line) return '';
+  return `<div style="font-size:11px;color:var(--text3);margin-top:4px;word-break:break-word">Организация (наша): ${escHtml(line)}</div>`;
+}
+// В окне договора: если у организации договоры с несколькими нашими — перечислить все.
+function _orgContractsOtherLine(orgId, c) {
+  const items = _orgSellerMap[orgId] || [];
+  if (items.length < 2) return '';
+  return `<div style="font-size:12px;color:var(--text3);word-break:break-word">Все договоры: ${items.map(i => `${escHtml(i.title || '—')} — № ${escHtml(i.number)}`).join('; ')}</div>`;
 }
 
 function onOrgSearchInput() {
@@ -7552,28 +7857,44 @@ function orgCardHTML(o) {
       ${o.credit_allowed ? '✓ кредит разрешён' : 'без кредита'}${o.credit_limit != null ? ` · лимит ${Number(o.credit_limit).toLocaleString('ru')} ₽` : ''}
     </div>` : '';
 
+  // Архивной пользоваться нельзя — только вернуть (13.12.2026, Ирина)
+  if (o.is_archived) {
+    return `
+  <div class="surface-card" style="padding:14px;border:1px solid var(--border);border-radius:12px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+    <div style="min-width:0">
+      <div style="font-weight:600;color:var(--text2);word-break:break-word">${escHtml(o.company_name)}</div>
+      <div style="font-size:12px;color:var(--text3);margin-top:2px">${req || '—'}</div>
+    </div>
+    <button class="btn btn-sm btn-ghost" onclick="restoreOrg('${o.id}')">Вернуть из архива</button>
+  </div>`;
+  }
+
   // Кнопки действий
   const btns = [`<button class="btn btn-sm btn-ghost" onclick="openOrgMembers('${o.id}')">Сотрудники</button>`];
   // Реквизиты правит и владелец-клиент, и staff (бэкенд: _require_org_admin)
   btns.push(`<button class="btn btn-sm btn-ghost" onclick="openEditOrgModal('${o.id}')">Реквизиты</button>`);
-  // Договор виден и админу, и клиенту-участнику (правки 2026-06-23)
-  btns.push(`<button class="btn btn-sm btn-ghost" onclick="openOrgContract('${o.id}')">Договор</button>`);
+  btns.push(`<button class="btn btn-sm btn-ghost" onclick="downloadRequisites('/organizations/${o.id}/requisites',this)" title="Реквизиты файлом Word">⬇ Скачать реквизиты</button>`);
+  // Договор виден и админу, и клиенту-участнику (правки 2026-06-23). Организация без
+  // договора (14.12.2026): клиенту кнопка не нужна, сотруднику — чтобы снять галочку
+  if (staff || !o.no_contract)
+    btns.push(`<button class="btn btn-sm btn-ghost" onclick="openOrgContract('${o.id}')">${o.no_contract ? 'Без договора' : 'Договор'}</button>`);
   // Файлы организации (карточка реквизитов Word/PDF) — CRM-63
   if (staff) btns.push(`<button class="btn btn-sm btn-ghost" onclick="openOrgFiles('${o.id}')">${icon('paperclip',13)} Файлы</button>`);
   if (staff) {
     if (currentUser?.role === 'admin')
       btns.push(`<button class="btn btn-sm btn-ghost" onclick="openOrgCommercial('${o.id}')">Тариф / кредит</button>`);
-    btns.push(`<button class="btn btn-sm btn-danger" onclick="archiveOrg('${o.id}')">Архивировать</button>`);
+    btns.push(`<button class="btn btn-sm btn-ghost" onclick="archiveOrg('${o.id}')">В архив</button>`);
   }
 
   return `
   <div class="surface-card" style="padding:14px;border:1px solid var(--border);border-radius:12px">
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px">
       <div>
-        <div style="font-weight:600">${escHtml(o.company_name)}${staff && o.manager_comment ? `<span style="font-weight:400;font-size:12px;color:var(--amber);margin-left:8px" title="Комментарий менеджера (клиент не видит)">— ${escHtml(o.manager_comment)}</span>` : ''}</div>
+        <div style="font-weight:600">${escHtml(o.company_name)}${staff && o.manager_comment ? `<span class="comment-text" style="font-weight:400;font-size:12px;color:var(--amber);margin-left:8px" title="Комментарий менеджера (клиент не видит)">— ${escHtml(o.manager_comment)}</span>` : ''}</div>
         <div style="font-size:12px;color:var(--text3);margin-top:2px">${req || '—'}</div>
         ${o.legal_address ? `<div style="font-size:12px;color:var(--text3);margin-top:2px">${escHtml(o.legal_address)}</div>` : ''}
         ${commercial}
+        ${staff ? _orgSellersLineHTML(o.id) : ''}
       </div>
       <span style="font-size:11px;color:var(--text3);white-space:nowrap">O-${String(o.org_number).padStart(5,'0')}</span>
     </div>
@@ -7607,7 +7928,7 @@ function openEditOrgModal(orgId) {
     <div class="form-group"><label class="form-label">Email для счетов</label>
       <input id="eo-email" class="form-input" type="email" value="${escHtml(o.billing_email || '')}" placeholder="на эту почту уйдут счета"></div>
     ${_isOrgStaff() ? `<div class="form-group"><label class="form-label">Комментарий менеджера</label>
-      <textarea id="eo-comment" class="form-input" rows="2" maxlength="2000" placeholder="Виден только сотрудникам, показывается рядом с названием">${escHtml(o.manager_comment || '')}</textarea></div>` : ''}
+      <textarea id="eo-comment" class="form-input autogrow" rows="3" maxlength="2000" placeholder="Виден только сотрудникам, показывается рядом с названием">${escHtml(o.manager_comment || '')}</textarea></div>` : ''}
   `, () => submitEditOrg(orgId));
 }
 
@@ -7773,16 +8094,29 @@ async function submitOrgCommercial(orgId) {
 
 async function archiveOrg(orgId) {
   const o = _myOrgs.find(x => x.id === orgId);
-  openModal('Архивировать организацию?',
-    `<p style="color:var(--text2);font-size:13px">Организация «${escHtml(o?.company_name || '')}» будет скрыта. Исторические заявки и документы сохранятся.</p>`,
+  openModal('Убрать организацию в архив?',
+    `<p style="color:var(--text2);font-size:13px">Организация «${escHtml(o?.company_name || '')}» пропадёт из списков и её нельзя будет выбрать в заявке. Прежние заявки и документы сохранятся, вернуть можно из раздела «Архив».</p>`,
     async () => {
       try {
         await api(`${AUTH_URL}/organizations/${orgId}`, { method: 'DELETE' });
         closeModal();
-        toast('Организация архивирована');
+        toast('Организация в архиве');
         loadMyOrganizations();
       } catch (e) { toast(e.message, 'error'); }
     });
+}
+
+async function restoreOrg(orgId) {
+  try {
+    await api(`${AUTH_URL}/organizations/${orgId}/restore`, { method: 'POST' });
+    toast('Организация возвращена из архива');
+    loadMyOrganizations();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+function toggleOrgsArchive() {
+  _orgsShowArchive = !_orgsShowArchive;
+  loadMyOrganizations();
 }
 
 // Черновик создаваемой организации (переносится между шагами модалки)
@@ -8159,7 +8493,11 @@ async function doCreateOrder() {
       if (!body.contact_person_phone) body.contact_person_phone = ooPhone;
     }
     if (clientId) body.client_id = clientId; // пусто = заявка на организацию от сотрудника
+    // «От организации» — только при явном выборе (08.12.2026); пусто = выберет сервер
+    Object.assign(body, withSellerId({}, true, document.getElementById('c-seller')?.value));
     body.manager_comment  = document.getElementById('c-manager-comment').value.trim() || undefined;
+    if (currentUser?.role === 'admin')
+      body.accounting_comment = document.getElementById('c-accounting-comment').value.trim() || undefined;
     const driverSel = document.getElementById('c-driver-id');
     if (driverSel && driverSel.value) body.driver_id = driverSel.value;
     const isTtnL = document.getElementById('c-is-ttn-l')?.checked;
@@ -8226,6 +8564,7 @@ async function doCreateOrder() {
     document.getElementById('c-addr-street-suggest').innerHTML = '';
     document.getElementById('c-addr-house-suggest').innerHTML = '';
     document.getElementById('c-comment').value = '';
+    autoGrowTextarea(document.getElementById('c-comment'));
     document.getElementById('c-price-preview').innerHTML = '';
     document.getElementById('c-zones-legend').innerHTML = '';
     if (_cMarker && _cZoneMap) { _cZoneMap.removeLayer(_cMarker); _cMarker = null; }
@@ -8239,7 +8578,12 @@ async function doCreateOrder() {
     _savedObjects = [];
     if (isStaff) {
       document.getElementById('c-client-id').value = '';
+      const _sellerSelReset = document.getElementById('c-seller');
+      if (_sellerSelReset) _sellerSelReset.value = preselectedSellerId(_sellers);
       document.getElementById('c-manager-comment').value = '';
+      autoGrowTextarea(document.getElementById('c-manager-comment'));
+      document.getElementById('c-accounting-comment').value = '';
+      autoGrowTextarea(document.getElementById('c-accounting-comment'));
       const debtCb = document.getElementById('c-allow-delivery-unpaid');
       if (debtCb) debtCb.checked = false;
       // Сброс полей разового клиента
@@ -8620,6 +8964,38 @@ async function showBaseTariffsModal() {
 // ═══════════════════════════════════════════════════════════════
 // MODAL
 // ═══════════════════════════════════════════════════════════════
+// @pure:autogrow
+// Жалоба 10.12.2026 (Ирина, iPhone): «в заявке нормально отображался большой текст» —
+// textarea комментария был в 2 строки, многострочный текст (телефоны, инструкции)
+// обрезался. Высота = по содержимому, но не меньше minPx и не больше maxPx
+// (дальше — внутренний скролл).
+function autogrowHeight(scrollHeight, minPx, maxPx) {
+  const h = Number(scrollHeight) || 0;
+  return Math.max(minPx, Math.min(h, maxPx));
+}
+// @end:autogrow
+
+function autoGrowTextarea(el) {
+  if (!el || el.tagName !== 'TEXTAREA') return;
+  el.style.height = 'auto';
+  const sh = el.scrollHeight;
+  if (!sh) return; // скрытая вкладка/модалка: посчитаем при показе или вводе
+  const cs = getComputedStyle(el);
+  const border = (parseFloat(cs.borderTopWidth) || 0) + (parseFloat(cs.borderBottomWidth) || 0);
+  const minPx = parseFloat(cs.minHeight) || 0;
+  const maxPx = window.innerHeight * 0.6;
+  el.style.height = autogrowHeight(sh + border, minPx, maxPx) + 'px';
+}
+function autoGrowAll(root) {
+  (root || document).querySelectorAll('textarea.autogrow').forEach(autoGrowTextarea);
+}
+document.addEventListener('input', e => {
+  if (e.target && e.target.classList && e.target.classList.contains('autogrow')) autoGrowTextarea(e.target);
+});
+document.addEventListener('focusin', e => {
+  if (e.target && e.target.classList && e.target.classList.contains('autogrow')) autoGrowTextarea(e.target);
+});
+
 function openModal(title, bodyHTML, onConfirm) {
   document.getElementById('modal-title').textContent = title;
   document.getElementById('modal-body').innerHTML = bodyHTML;
@@ -8630,6 +9006,7 @@ function openModal(title, bodyHTML, onConfirm) {
     confirmBtn.textContent = 'Подтвердить';  // сброс (некоторые модалки переопределяют)
   }
   document.getElementById('modal-overlay').classList.add('open');
+  autoGrowAll(document.getElementById('modal-body'));
   // Focus first input
   setTimeout(() => {
     const inp = document.querySelector('.modal-overlay input');
@@ -9614,7 +9991,7 @@ function reportHTML(r) {
       <div class="trip-card-head">
         <div style="display:flex;align-items:center;gap:8px">
           <span class="trip-order-ref">${orderRef}</span>
-          ${ttn ? `<span class="trip-fuel-badge" title="Номер ТТН">ТТН ${escHtml(ttn)}</span>` : ''}
+          ${ttn ? `<span class="trip-fuel-badge" title="Номер ТТН и кто отгружал">ТТН ${escHtml(ttnShipperText(ttn, o.seller_title))}</span>` : ''}
           ${fuel ? `<span class="trip-fuel-badge">${escHtml(fuel)}</span>` : ''}
         </div>
         <span style="font-size:11px;color:var(--text3)">${fmtDate(o.delivered_at)}</span>
@@ -9673,12 +10050,448 @@ const LEGAL_ENTITY_FIELDS = [
   'phone','email','director_name','director_title'
 ];
 
+// ── Продавцы (наши организации), 08.12.2026 ────────────────────────────────
+// 08.12.2026, Ирина: «добавить ещё одну организацию (нашу), при создании заявки выбирать,
+// от какой она; нумерация счетов и договоров у новой — с нуля; договоры номер-год (005-26);
+// прикрепить уже заведённые организации клиентов без повторного ввода ИНН/БИК».
+// @pure:sellers
+const SELLER_STYLE_LABELS = {
+  seq_slash_month: '058/06 — номер/месяц',
+  seq_dash_year: '005-26 — номер-год',
+};
+function sellerStyleLabel(style) {
+  return SELLER_STYLE_LABELS[style] || (style ? String(style) : '—');
+}
+// Активные продавцы (у менеджера сервер и так отдаёт только активных).
+function activeSellers(list) {
+  return (Array.isArray(list) ? list : []).filter(s => s && s.is_active !== false);
+}
+// Поле «От организации» в заявке: только staff и только если выбирать есть из чего.
+function sellerFieldVisible(isStaff, sellers) {
+  return !!isStaff && activeSellers(sellers).length > 1;
+}
+// 13.12.2026, Ирина: «по умолчанию новая организация» — в новой заявке сразу выбрана
+// основная; уже сделанный выбор сохраняется, пока эта организация не в архиве.
+function preselectedSellerId(sellers, currentId) {
+  const list = activeSellers(sellers);
+  if (currentId && list.some(s => s.id === currentId)) return currentId;
+  return defaultSellerId(list) || '';
+}
+// Вкладка «Наши организации»: рабочие отдельно, архив отдельно (13.12.2026, Ирина:
+// «возможность архивирования организаций и ими не пользоваться»).
+function splitSellers(list) {
+  const all = (Array.isArray(list) ? list : []).filter(Boolean);
+  return { active: activeSellers(all), archived: all.filter(s => s.is_active === false) };
+}
+// Номер ТТН вместе с тем, кто отгружал: у каждой нашей организации свой ряд ТТН с нуля,
+// по одному номеру их не различить (13.12.2026, Ирина).
+function ttnShipperText(ttnNumber, sellerTitle) {
+  if (!ttnNumber) return '';
+  return sellerTitle ? `${ttnNumber} · отгрузил ${sellerTitle}` : String(ttnNumber);
+}
+// seller_id уходит в запрос только у staff; пусто (список не загрузился) — не
+// отправляем, сервер возьмёт основную.
+function withSellerId(body, isStaff, selectedValue) {
+  const out = { ...body };
+  const v = selectedValue ? String(selectedValue).trim() : '';
+  if (isStaff && v) out.seller_id = v;
+  return out;
+}
+// Дублирование: продавец исходной заявки, если он не в архиве, иначе основной.
+function sellerSelectionForDuplicate(order, sellers) {
+  return preselectedSellerId(sellers, order && (order.seller_id || (order.seller && order.seller.id)));
+}
+function defaultSellerId(sellers) {
+  const d = (Array.isArray(sellers) ? sellers : []).find(s => s && s.is_default);
+  return d ? d.id : null;
+}
+// Бейдж в списке заявок — только у НЕ основного продавца. Основной неизвестен — без бейджа.
+function sellerBadgeText(seller, sellers) {
+  if (!seller || !seller.id) return '';
+  const def = defaultSellerId(sellers);
+  if (!def || seller.id === def) return '';
+  return String(seller.code || seller.title || '');
+}
+// Смена продавца у заявки: staff, есть из чего выбирать, заявка не закрыта. Выпущенные
+// документы API в заявке не отдаёт — их наличие проверяется при открытии окна смены.
+function canChangeOrderSeller(order, isStaff, sellers) {
+  if (!order || !isStaff || !sellerFieldVisible(true, sellers)) return false;
+  return !['delivered', 'cancelled'].includes(order.status);
+}
+// Номер счёта, как в самом счёте: «0016»
+function invoiceNumberText(n) { return String(n).padStart(4, '0'); }
+// Перенос заявки на другую нашу организацию (14.12.2026, Ирина): что предупредить.
+// docs — документы заявки; аннулированные не считаем. ТТН/УПД — отгрузка уже оформлена.
+function sellerTransferInfo(docs, paidTotal) {
+  const live = (docs || []).filter(d => d.status !== 'cancelled');
+  const shipped = live.filter(d => d.doc_type === 'ttn' || d.doc_type === 'upd');
+  if (shipped.length) {
+    return { blocked: 'Отгрузка уже оформлена документами — организацию сменить нельзя', notes: [] };
+  }
+  const notes = [];
+  const invoice = live.find(d => String(d.doc_type).startsWith('invoice'));
+  if (invoice) {
+    notes.push(`Счёт ${invoice.display_number || invoice.doc_number} будет аннулирован, вместо него сразу выпустится новый — от выбранной организации. Клиенту его нужно отправить заново.`);
+  }
+  if (Number(paidTotal) > 0) {
+    notes.push('По заявке уже есть оплата. Деньги пришли на счёт прежней организации — проверьте с бухгалтерией, прежде чем переносить.');
+  }
+  return { blocked: '', notes };
+}
+// ?seller_id= для реквизитов/подписи/печати: у основного — без параметра, как раньше.
+function sellerQuery(selectedId, sellers) {
+  if (!selectedId || selectedId === defaultSellerId(sellers)) return '';
+  return `?seller_id=${encodeURIComponent(selectedId)}`;
+}
+// Ответы поиска по ИНН/БИК → поля формы реквизитов (только непустые).
+function sellerAutofillValues(party, bank) {
+  const p = party || {}, b = bank || {};
+  const all = {
+    name: p.company_name, kpp: p.kpp, ogrn: p.ogrn, okpo: p.okpo,
+    legal_address: p.legal_address, director_name: p.director_name,
+    bank_name: b.bank_name, correspondent_account: b.correspondent_account,
+  };
+  return Object.fromEntries(Object.entries(all).filter(([, v]) => v));
+}
+// Строка результата «прикрепить организации».
+function attachResultLine(r, name) {
+  const n = name || r.organization_id;
+  if (r.status === 'created') return `${n}: создан договор № ${r.contract_number}`;
+  if (r.status === 'exists') return `${n}: уже была, договор № ${r.contract_number}`;
+  return `${n}: ошибка — ${r.detail || 'не удалось'}`;
+}
+// Договоры организации с разными продавцами → «A, B» (без повторов).
+function sellerTitlesLine(titles) {
+  return [...new Set((titles || []).filter(Boolean))].join(', ');
+}
+// @end:sellers
+
+let _sellers = [];            // последний загруженный список продавцов
+let _sellersLoaded = false;
+let _sellerSel = null;        // выбранный в админке продавец (id)
+let _sellerCreating = false;  // режим «+ Добавить организацию»
+
+function _isStaffRole() {
+  return currentUser?.role === 'manager' || currentUser?.role === 'admin';
+}
+
+// Список продавцов (staff). Кэш; force — перечитать.
+async function loadSellersList(force) {
+  if (!_isStaffRole()) return [];
+  if (_sellersLoaded && !force) return _sellers;
+  try {
+    const r = await orderGet('/sellers');
+    _sellers = Array.isArray(r) ? r : [];
+    _sellersLoaded = true;
+  } catch (e) {
+    console.warn('loadSellersList', e);
+    _sellers = [];
+  }
+  return _sellers;
+}
+
+function _sellerQs() {
+  return _sellerCreating ? '' : sellerQuery(_sellerSel, _sellers);
+}
+
+async function loadSellers() {
+  const box = document.getElementById('sellers-list');
+  if (!box) return;
+  await loadSellersList(true);
+  if (!_sellers.length) {
+    box.innerHTML = '<div class="inline-error">Список организаций не загружен</div>';
+  }
+  if (!_sellerCreating && (!_sellerSel || !_sellers.some(s => s.id === _sellerSel))) {
+    _sellerSel = defaultSellerId(_sellers) || (_sellers[0] && _sellers[0].id) || null;
+  }
+  await loadSellerInvoiceNumbers();
+  renderSellers();
+  await loadLegalEntity();
+}
+
+function renderSellers() {
+  const box = document.getElementById('sellers-list');
+  if (!box || !_sellers.length) return;
+  const { active, archived } = splitSellers(_sellers);
+  // Раскрытый архив не схлопываем при перерисовке; раскрываем, если выбрана архивная
+  const wasOpen = !!document.getElementById('sellers-archive')?.open;
+  const openArchive = wasOpen || (!_sellerCreating && archived.some(s => s.id === _sellerSel));
+  box.innerHTML = active.map(_sellerCardHTML).join('') + (archived.length ? `
+    <details id="sellers-archive" ${openArchive ? 'open' : ''}>
+      <summary style="cursor:pointer;font-size:12px;color:var(--text3);padding:6px 0">Архив (${archived.length})</summary>
+      ${archived.map(_sellerCardHTML).join('')}
+    </details>` : '');
+}
+
+function _sellerCardHTML(s) {
+  const sel = !_sellerCreating && s.id === _sellerSel;
+  return `<div class="seller-card${sel ? ' is-selected' : ''}${s.is_active ? '' : ' is-off'}">
+    <div style="display:flex;align-items:center;flex-wrap:wrap;gap:2px">
+      <strong style="word-break:break-word">${escHtml(s.title)}</strong>
+      <span class="seller-chip">${escHtml(s.code)}</span>
+      ${s.is_default ? '<span class="seller-chip" style="color:var(--accent);border-color:var(--accent)">Основная</span>' : ''}
+      <span class="seller-chip" style="${s.is_active ? 'color:#10b981;border-color:rgba(16,185,129,.4)' : ''}">${s.is_active ? 'Активна' : 'В архиве'}</span>
+    </div>
+    <div style="font-size:12px;color:var(--text3);margin-top:4px">Нумерация договоров: ${escHtml(sellerStyleLabel(s.contract_number_style))}</div>
+    ${_sellerInvoiceNo[s.id] ? `<div style="font-size:12px;color:var(--text3);margin-top:2px">Следующий счёт: № ${invoiceNumberText(_sellerInvoiceNo[s.id].next_number)}</div>` : ''}
+    <div class="seller-card-actions">
+      <button class="btn btn-sm ${sel ? 'btn-primary' : 'btn-ghost'}" onclick="selectSeller('${s.id}')">Реквизиты, подпись, печать</button>
+      <button class="btn btn-sm btn-ghost" onclick="openAttachOrganizations('${s.id}')" ${s.is_active ? '' : 'disabled'}>Прикрепить организации</button>
+      ${_sellerInvoiceNo[s.id] ? `<button class="btn btn-sm btn-ghost" onclick="openSellerInvoiceNumber('${s.id}')">Номер счёта</button>` : ''}
+      <button class="btn btn-sm btn-ghost" onclick="downloadRequisites('/sellers/${s.id}/requisites',this)" title="Реквизиты файлом Word">⬇ Скачать реквизиты</button>
+      ${s.is_default ? '' : `<button class="btn btn-sm btn-ghost" onclick="toggleSellerActive('${s.id}')">${s.is_active ? 'В архив' : 'Вернуть из архива'}</button>`}
+      ${(!s.is_default && s.is_active) ? `<button class="btn btn-sm btn-ghost" onclick="makeSellerDefault('${s.id}')">Сделать основной</button>` : ''}
+    </div>
+    ${s.is_default && _sellers.length > 1 ? '<div style="font-size:11px;color:var(--text3);margin-top:6px">Выбрана в новых заявках по умолчанию. Чтобы убрать её в архив, сначала сделайте основной другую.</div>' : ''}
+  </div>`;
+}
+
+// С какого номера продолжать счета (14.12.2026, Ирина: «уже начала вручную счета выставлять»)
+let _sellerInvoiceNo = {};
+async function loadSellerInvoiceNumbers() {
+  if (currentUser?.role !== 'admin') return;
+  const pairs = await Promise.all(activeSellers(_sellers).map(async s => {
+    try { return [s.id, await orderGet(`/sellers/${s.id}/invoice-number`)]; }
+    catch (e) { console.warn('invoice-number', s.code, e.message); return null; }
+  }));
+  _sellerInvoiceNo = Object.fromEntries(pairs.filter(Boolean));
+}
+
+function openSellerInvoiceNumber(id) {
+  const s = _sellers.find(x => x.id === id);
+  const no = _sellerInvoiceNo[id];
+  if (!s || !no) return;
+  openModal(`Номер счёта — ${s.title}`, `
+    <div class="form-group"><label class="form-label">Следующий счёт получит номер</label>
+      <input type="number" id="sin-next" class="form-input" min="1" step="1" inputmode="numeric" value="${no.next_number}"></div>
+    <div style="font-size:12px;color:var(--text3)">${no.last_issued
+      ? `Последний счёт, выпущенный в программе, — № ${invoiceNumberText(no.last_issued)}.`
+      : 'В программе от этой организации счетов ещё не было.'} Если счета уже выставляли вручную, укажите номер после последнего из них.</div>`,
+    async () => {
+      const next = Number(document.getElementById('sin-next').value);
+      if (!Number.isInteger(next) || next < 1) { toast('Укажите целый номер от 1', 'error'); return; }
+      try {
+        const res = await orderPut(`/sellers/${id}/invoice-number`, { next_number: next });
+        _sellerInvoiceNo = { ..._sellerInvoiceNo, [id]: res };
+        closeModal();
+        toast(`Следующий счёт — № ${invoiceNumberText(res.next_number)}`);
+        renderSellers();
+      } catch (e) { toast(e.message, 'error'); }
+    });
+}
+
+function selectSeller(id) {
+  _sellerCreating = false;
+  _sellerSel = id;
+  renderSellers();
+  loadLegalEntity();
+}
+
+function startNewSeller() {
+  _sellerCreating = true;
+  renderSellers();
+  loadLegalEntity();
+  document.getElementById('legal-entity-title')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+async function toggleSellerActive(id) {
+  const s = _sellers.find(x => x.id === id);
+  if (!s) return;
+  const next = !s.is_active;
+  if (!next && !confirm(`Убрать «${s.title}» в архив? Её нельзя будет выбрать в новых заявках. Старые заявки и документы останутся, вернуть можно в любой момент.`)) return;
+  try {
+    await orderPatch(`/sellers/${id}`, { is_active: next });
+    toast(next ? 'Организация возвращена из архива' : 'Организация в архиве');
+    await loadSellersList(true);
+    renderSellers();
+  } catch (e) { toast(e.message || 'Ошибка', 'error'); }
+}
+
+async function makeSellerDefault(id) {
+  const s = _sellers.find(x => x.id === id);
+  if (!s) return;
+  if (!confirm(`Сделать «${s.title}» основной? Все новые заявки, включая заявки клиентов, будут от неё, если сотрудник не выберет другую.`)) return;
+  try {
+    await orderPatch(`/sellers/${id}`, { is_default: true });
+    toast('Основная организация изменена');
+    await loadSellersList(true);
+    renderSellers();
+    loadLegalEntity();
+  } catch (e) { toast(e.message || 'Ошибка', 'error'); }
+}
+
+function _fillSellerStyleSelect(value) {
+  const sel = document.getElementById('seller-style');
+  if (!sel) return;
+  sel.innerHTML = Object.keys(SELLER_STYLE_LABELS)
+    .map(k => `<option value="${k}">${escHtml(SELLER_STYLE_LABELS[k])}</option>`).join('');
+  sel.value = value || 'seq_dash_year';
+}
+
+async function saveSellerMeta() {
+  const s = _sellers.find(x => x.id === _sellerSel);
+  if (!s) return;
+  const title = (document.getElementById('seller-title')?.value || '').trim();
+  if (!title) { toast('Укажите название', 'error'); return; }
+  try {
+    await orderPatch(`/sellers/${s.id}`, {
+      title, contract_number_style: document.getElementById('seller-style').value,
+    });
+    toast('Сохранено');
+    await loadSellersList(true);
+    renderSellers();
+  } catch (e) { toast(e.message || 'Ошибка', 'error'); }
+}
+
+// Прикрепление уже заведённых клиентских организаций к нашей: договор на каждую,
+// ИНН/БИК заново вводить не нужно (реквизиты берёт сервер).
+const ATTACH_CHUNK = 30;
+let _attachOrgs = [];
+let _attachSellerId = null;
+async function openAttachOrganizations(sellerId) {
+  _attachSellerId = sellerId;
+  const s = _sellers.find(x => x.id === sellerId);
+  openModal(`Прикрепить организации · ${s ? s.title : ''}`,
+    '<div id="attach-body"><div class="loading"></div></div>', null);
+  try {
+    const all = await authGet('/organizations');
+    _attachOrgs = (Array.isArray(all) ? all : [])
+      .slice().sort((a, b) => String(a.company_name).localeCompare(String(b.company_name), 'ru'));
+  } catch (e) {
+    document.getElementById('attach-body').innerHTML = `<div class="inline-error">${escHtml(e.message)}</div>`;
+    return;
+  }
+  document.getElementById('attach-body').innerHTML = `
+    <div style="font-size:12px;color:var(--text3);margin-bottom:8px">Для каждой отмеченной организации будет создан договор с этой нашей организацией. Реквизиты (ИНН, БИК) подтянутся сами.</div>
+    <input id="attach-search" class="form-input" placeholder="Поиск по названию или ИНН" oninput="renderAttachList()" style="margin-bottom:8px">
+    <label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-bottom:6px;cursor:pointer">
+      <input type="checkbox" id="attach-all" onchange="toggleAttachAll(this.checked)"> Выбрать всех (по фильтру)
+    </label>
+    <div id="attach-list" class="attach-list"></div>
+    <div style="display:flex;gap:8px;align-items:center;margin-top:10px;flex-wrap:wrap">
+      <button class="btn btn-primary" id="attach-go" onclick="submitAttachOrganizations()">Прикрепить выбранные</button>
+      <span id="attach-count" style="font-size:12px;color:var(--text3)"></span>
+    </div>
+    <div id="attach-result" style="margin-top:10px;font-size:12px"></div>
+    <div style="font-size:13px;font-weight:600;color:var(--text2);margin:16px 0 6px">Уже прикреплены</div>
+    <div id="attach-existing"><div class="loading"></div></div>`;
+  renderAttachList();
+  loadAttachedOrganizations();
+}
+
+function _attachFiltered() {
+  const q = (document.getElementById('attach-search')?.value || '').trim().toLowerCase();
+  if (!q) return _attachOrgs;
+  return _attachOrgs.filter(o =>
+    String(o.company_name || '').toLowerCase().includes(q) || String(o.inn || '').includes(q));
+}
+
+function renderAttachList() {
+  const box = document.getElementById('attach-list');
+  if (!box) return;
+  const checked = new Set([...box.querySelectorAll('input[type=checkbox]:checked')].map(i => i.value));
+  const items = _attachFiltered();
+  box.innerHTML = items.length
+    ? items.map(o => `<label><input type="checkbox" value="${o.id}" ${checked.has(o.id) ? 'checked' : ''} onchange="updateAttachCount()">
+        <span>${escHtml(o.company_name)}${o.inn ? ` <span style="color:var(--text3)">ИНН ${escHtml(o.inn)}</span>` : ''}</span></label>`).join('')
+    : '<div style="padding:10px;color:var(--text3);font-size:12px">Ничего не найдено</div>';
+  updateAttachCount();
+}
+
+function toggleAttachAll(on) {
+  document.querySelectorAll('#attach-list input[type=checkbox]').forEach(i => { i.checked = on; });
+  updateAttachCount();
+}
+
+function updateAttachCount() {
+  const n = document.querySelectorAll('#attach-list input[type=checkbox]:checked').length;
+  const el = document.getElementById('attach-count');
+  if (el) el.textContent = n ? `Выбрано: ${n}` : '';
+}
+
+async function submitAttachOrganizations() {
+  const ids = [...document.querySelectorAll('#attach-list input[type=checkbox]:checked')].map(i => i.value);
+  if (!ids.length) { toast('Отметьте организации', 'error'); return; }
+  const btn = document.getElementById('attach-go');
+  const out = document.getElementById('attach-result');
+  if (btn) btn.disabled = true;
+  const names = Object.fromEntries(_attachOrgs.map(o => [o.id, o.company_name]));
+  const lines = [];
+  try {
+    // сервер принимает не более ATTACH_CHUNK организаций за запрос — шлём частями по очереди
+    for (let i = 0; i < ids.length; i += ATTACH_CHUNK) {
+      if (ids.length > ATTACH_CHUNK) out.innerHTML = `Прикреплено ${Math.min(i, ids.length)} из ${ids.length}…`;
+      const res = await orderPost(`/sellers/${_attachSellerId}/attach-organizations`,
+        { organization_ids: ids.slice(i, i + ATTACH_CHUNK) });
+      (res.results || []).forEach(r => lines.push({ r, text: attachResultLine(r, names[r.organization_id]) }));
+    }
+    const cnt = k => lines.filter(l => l.r.status === k).length;
+    const summary = `<div style="font-weight:600;margin-bottom:6px">Прикреплено ${cnt('created') + cnt('exists')} из ${ids.length}: создано договоров ${cnt('created')}, уже были ${cnt('exists')}, ошибок ${cnt('error')}</div>`;
+    const colors = { created: '#10b981', exists: 'var(--text3)', error: 'var(--red)' };
+    out.innerHTML = summary + lines.map(l =>
+      `<div style="color:${colors[l.r.status] || 'inherit'};word-break:break-word;margin-bottom:3px">${escHtml(l.text)}</div>`).join('');
+    loadAttachedOrganizations();
+  } catch (e) {
+    out.innerHTML = lines.map(l => `<div style="word-break:break-word">${escHtml(l.text)}</div>`).join('') +
+      `<div class="inline-error">Остановлено: ${escHtml(e.message)}</div>`;
+    loadAttachedOrganizations();
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function loadAttachedOrganizations() {
+  const box = document.getElementById('attach-existing');
+  if (!box) return;
+  try {
+    const rows = await orderGet(`/sellers/${_attachSellerId}/organizations`);
+    box.innerHTML = rows.length
+      ? rows.map(r => `<div style="display:flex;justify-content:space-between;gap:10px;padding:4px 0;border-bottom:1px solid var(--border);font-size:13px">
+          <span style="word-break:break-word">${escHtml(r.organization_name || '—')}</span>
+          <span style="font-family:monospace;white-space:nowrap">№ ${escHtml(r.contract_number)}</span></div>`).join('')
+      : '<div style="color:var(--text3);font-size:12px">Пока никого</div>';
+  } catch (e) {
+    box.innerHTML = `<div class="inline-error">${escHtml(e.message)}</div>`;
+  }
+}
+
+// ═══ Реквизиты выбранной организации ═══
 async function loadLegalEntity() {
   const info = document.getElementById('legal-entity-info');
   const form = document.getElementById('legal-entity-form');
+  const meta = document.getElementById('seller-meta-fields');
+  const imgBox = document.getElementById('seller-images-box');
+  const titleEl = document.getElementById('legal-entity-title');
+  const seller = _sellers.find(x => x.id === _sellerSel);
+  // «+ Добавить»: пустая форма реквизитов + название/код/стиль; подпись и печать — после создания
+  if (meta) meta.style.display = (_sellerCreating || seller) ? '' : 'none';
+  const metaSave = document.getElementById('seller-meta-save-row');
+  if (metaSave) metaSave.style.display = _sellerCreating ? 'none' : '';
+  const codeEl = document.getElementById('seller-code');
+  if (codeEl) codeEl.disabled = !_sellerCreating;
+  if (imgBox) imgBox.style.display = _sellerCreating ? 'none' : '';
+  const autofillMsg = document.getElementById('seller-autofill-msg');
+  if (autofillMsg) autofillMsg.textContent = SELLER_AUTOFILL_HINT;
+  const mkDefault = document.getElementById('seller-make-default-row');
+  if (mkDefault) mkDefault.style.display = _sellerCreating ? 'flex' : 'none';
+  if (_sellerCreating) {
+    form.reset();
+    _fillSellerStyleSelect('seq_dash_year');
+    document.getElementById('seller-title').value = '';
+    if (codeEl) codeEl.value = '';
+    if (titleEl) titleEl.textContent = 'Новая организация';
+    info.textContent = 'Заполните реквизиты и нажмите «Сохранить» — организация будет создана.';
+    return;
+  }
+  if (titleEl) titleEl.textContent = seller ? `Реквизиты: ${seller.title}` : 'Реквизиты компании';
+  if (seller) {
+    document.getElementById('seller-title').value = seller.title;
+    if (codeEl) codeEl.value = seller.code;
+    _fillSellerStyleSelect(seller.contract_number_style);
+  }
   info.textContent = 'Загрузка...';
   try {
-    const entity = await orderGet('/admin/legal-entity');
+    const entity = await orderGet('/admin/legal-entity' + _sellerQs());
     if (!entity) {
       info.innerHTML = '<span style="color:var(--warn,#b00)">Реквизиты ещё не заданы — заполните форму и сохраните первую версию.</span>';
       form.reset();
@@ -9702,7 +10515,7 @@ async function loadSellerImage(kind) {
   if (!preview) return;
   const token = localStorage.getItem('access_token');
   try {
-    const r = await fetch(`${ORDER_URL}/admin/legal-entity/${kind}`, {
+    const r = await fetch(`${ORDER_URL}/admin/legal-entity/${kind}${_sellerQs()}`, {
       headers: { Authorization: `Bearer ${token}` },
     });
     if (r.status === 404) { preview.style.display = 'none'; return; }
@@ -9724,7 +10537,7 @@ async function uploadSellerImage(kind) {
   const formData = new FormData();
   formData.append('file', file);
   try {
-    const r = await fetch(`${ORDER_URL}/admin/legal-entity/${kind}`, {
+    const r = await fetch(`${ORDER_URL}/admin/legal-entity/${kind}${_sellerQs()}`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}` },
       body: formData,
@@ -9744,7 +10557,7 @@ async function uploadSellerImage(kind) {
 async function deleteSellerImage(kind) {
   const token = localStorage.getItem('access_token');
   try {
-    await fetch(`${ORDER_URL}/admin/legal-entity/${kind}`, {
+    await fetch(`${ORDER_URL}/admin/legal-entity/${kind}${_sellerQs()}`, {
       method: 'DELETE',
       headers: { Authorization: `Bearer ${token}` },
     });
@@ -9754,6 +10567,49 @@ async function deleteSellerImage(kind) {
   }
   const preview = document.getElementById(`seller-${kind}-preview`);
   if (preview) preview.style.display = 'none';
+}
+
+// Реквизиты нашей организации из ФНС и справочника банков (тот же поиск, что у клиентских
+// организаций). Введённое руками не перезаписываем; расчётный счёт вводится вручную.
+const SELLER_AUTOFILL_HINT = 'Заполнит только пустые поля; БИК — ниже, в банковских реквизитах.';
+async function autofillSellerRequisites() {
+  const form = document.getElementById('legal-entity-form');
+  const msg = document.getElementById('seller-autofill-msg');
+  const btn = document.getElementById('seller-autofill-btn');
+  const inn = (form.elements.inn.value || '').trim();
+  const bik = (form.elements.bik.value || '').trim();
+  if (!/^(\d{10}|\d{12})$/.test(inn)) { toast('Введите ИНН (10 или 12 цифр)', 'error'); return; }
+  if (bik && !/^\d{9}$/.test(bik)) { toast('БИК — 9 цифр', 'error'); return; }
+  const lookup = async (path) => {
+    const r = await fetch(`${AUTH_URL}/auth/lookup/${path}`);
+    if (!r.ok) throw new Error(r.status === 429 ? 'Слишком частые запросы, подождите минуту' : 'HTTP ' + r.status);
+    const j = await r.json();
+    return j && j.found ? j.data : null;
+  };
+  btn.disabled = true;
+  msg.textContent = 'Ищем…';
+  try {
+    const [party, bank] = await Promise.all([
+      lookup(`inn?inn=${encodeURIComponent(inn)}`),
+      bik ? lookup(`bik?bik=${encodeURIComponent(bik)}`) : null,
+    ]);
+    const values = sellerAutofillValues(party, bank);
+    const filled = Object.keys(values).filter(k => {
+      const el = form.elements[k];
+      if (!el || el.value.trim()) return false;
+      el.value = values[k];
+      return true;
+    });
+    const titleEl = document.getElementById('seller-title');
+    if (_sellerCreating && titleEl && !titleEl.value.trim() && values.name) titleEl.value = values.name;
+    const missing = [!party && 'организация по ИНН', bik && !bank && 'банк по БИК'].filter(Boolean);
+    msg.textContent = (filled.length ? 'Заполнено, проверьте. ' : 'Новых данных нет. ')
+      + (missing.length ? `Не найдено: ${missing.join(', ')}.` : '');
+  } catch (e) {
+    msg.textContent = 'Не удалось получить данные: ' + e.message;
+  } finally {
+    btn.disabled = false;
+  }
 }
 
 async function saveLegalEntity(ev) {
@@ -9776,7 +10632,26 @@ async function saveLegalEntity(ev) {
   if (isNaN(vat) || vat < 0 || vat > 100) vat = 22;
   data.vat_rate = vat;
   try {
-    await orderPut('/admin/legal-entity', data);
+    if (_sellerCreating) {
+      const code = (document.getElementById('seller-code')?.value || '').trim().toUpperCase();
+      const title = (document.getElementById('seller-title')?.value || '').trim();
+      if (!title) { toast('Укажите название организации', 'error'); return; }
+      if (!/^[A-Z][A-Z0-9_]{1,11}$/.test(code)) {
+        toast('Код: 2–12 символов, латиница/цифры/_, первый — буква', 'error');
+        return;
+      }
+      const created = await orderPost('/sellers', {
+        code, title, contract_number_style: document.getElementById('seller-style').value,
+        is_default: !!document.getElementById('seller-make-default')?.checked,
+        legal_entity: data,
+      });
+      toast('Организация создана — загрузите подпись и печать', 'success');
+      _sellerCreating = false;
+      _sellerSel = created.id;
+      await loadSellers();
+      return;
+    }
+    await orderPut('/admin/legal-entity' + _sellerQs(), data);
     toast('Реквизиты сохранены', 'success');
     loadLegalEntity();
     // Обновить историю если раскрыта
@@ -9795,7 +10670,7 @@ async function loadLegalEntityHistory() {
   const box = document.getElementById('legal-entity-history');
   box.innerHTML = '<div class="loading"></div>';
   try {
-    const items = await orderGet('/admin/legal-entity/history');
+    const items = await orderGet('/admin/legal-entity/history' + _sellerQs());
     const shown = items.slice(0, 10);
     if (!shown.length) { box.innerHTML = '<div class="empty-state">История пуста</div>'; return; }
     box.innerHTML =
@@ -11337,7 +12212,6 @@ async function sendChatMessage() {
     }
     // Sending a reply means we've read everything — reset unread counter
     chatPost(`/conversations/${activeConvId}/read`, {}).catch(() => {});
-    maybePromptChatEmail();
   } catch (e) {
     toast(e.message, 'error');
     inp.value = text;
@@ -11450,39 +12324,8 @@ function promptClosingDocs() {
   );
 }
 
-// ── Запрос email после первого сообщения клиента (правки 2026-06-11) ─────────
-function maybePromptChatEmail() {
-  if (currentUser?.role !== 'client') return;
-  if (currentUser?.email) return;
-  if (localStorage.getItem('chat_email_prompt_dismissed')) return;
-  openModal('Уведомления об ответе',
-    `<p style="font-size:13px;color:var(--text2);line-height:1.5;margin-bottom:12px">
-      Для получения уведомления об ответе укажите вашу почту.
-      Она сохранится в профиле — менеджер ответит, а вы не пропустите сообщение.
-    </p>
-    <div class="form-group">
-      <label class="form-label">Email</label>
-      <input type="email" id="chat-email-input" class="form-input" placeholder="example@mail.ru" autocomplete="email">
-    </div>
-    <div id="chat-email-error"></div>
-    <div style="font-size:11px;color:var(--text3)">Можно заполнить позже во вкладке «Профиль».</div>`,
-    async () => {
-      const email = (document.getElementById('chat-email-input')?.value || '').trim();
-      if (!email) { localStorage.setItem('chat_email_prompt_dismissed', '1'); closeModal(); return; }
-      try {
-        await authPatch(`/users/${currentUser.id}`, { email });
-        currentUser.email = email;
-        closeModal();
-        toast('Email сохранён — уведомления будут приходить на почту');
-      } catch (e) {
-        const errEl = document.getElementById('chat-email-error');
-        if (errEl) errEl.innerHTML = `<div class="inline-error">${escHtml(e.message)}</div>`;
-      }
-    }
-  );
-  // Закрытие без ввода не показываем снова в этой сессии браузера
-  localStorage.setItem('chat_email_prompt_dismissed', '1');
-}
+// Окно «укажите email для уведомлений» после первого сообщения клиента убрано
+// 14.12.2026 (Ирина: письма об ответах больше не приходят). Почту можно указать в «Профиле».
 
 // ── Вложения: фото/видео (правки 2026-06-11) ─────────────────────────────────
 async function sendChatAttachment(input) {
@@ -11517,7 +12360,6 @@ async function sendChatAttachment(input) {
       metadata: { path: up.path, mime: up.mime, size: up.size, original_name: up.original_name },
     });
     if (!document.getElementById(`msg-${msg.id}`)) appendMessage(msg);
-    maybePromptChatEmail();
   } catch (e) {
     toast(e.message, 'error');
   } finally {
@@ -12750,7 +13592,7 @@ function _ccContractsRender(contracts) {
     <tbody>
       ${contracts.map(c => `
         <tr>
-          <td style="white-space:nowrap;font-weight:600">№ ${escHtml(c.contract_number)}</td>
+          <td style="white-space:nowrap;font-weight:600">№ ${escHtml(c.contract_number)}${c.seller ? `<div style="font-weight:400;font-size:11px;color:var(--text3)" title="Организация (наша)">${escHtml(c.seller.title)}</div>` : ''}</td>
           <td style="white-space:nowrap;color:var(--text3);font-size:12px">${_CONTRACT_STATUS_LABEL[c.status] || c.status}</td>
           <td style="white-space:nowrap;color:var(--text3);font-size:12px">${c.signed_at ? new Date(c.signed_at).toLocaleDateString('ru-RU') : '—'}${c.effective_until ? ' — ' + new Date(c.effective_until).toLocaleDateString('ru-RU') : ''}</td>
           <td style="text-align:right;white-space:nowrap">
@@ -13695,7 +14537,7 @@ function renderInvReport(rpt, from, to) {
             <td>${escHtml(tx.fuel_label)}</td>
             <td style="font-family:monospace;text-align:right">${Number(tx.volume).toLocaleString('ru-RU', {maximumFractionDigits:0})}</td>
             <td style="font-size:11px">${tx.order_number ? `<span style="font-family:monospace">${escHtml(tx.order_number)}</span>` : '—'}</td>
-            <td style="font-size:11px">${tx.ttn_number ? `<span style="font-family:monospace">${escHtml(tx.ttn_number)}</span>` : '—'}</td>
+            <td style="font-size:11px">${tx.ttn_number ? `<span style="font-family:monospace">${escHtml(tx.ttn_number)}</span>${tx.seller_title ? `<div style="color:var(--text3)">отгрузил ${escHtml(tx.seller_title)}</div>` : ''}` : '—'}</td>
             <td>${tx.client_name ? escHtml(tx.client_name) : '—'}</td>
             <td>${tx.driver_name ? escHtml(tx.driver_name) : '—'}</td>
             <td style="font-size:11px">${
@@ -13963,54 +14805,60 @@ let _allTariffs = [];
 
 const _TARIFF_FUELS_FALLBACK = ['DIESEL_SUMMER','DIESEL_WINTER','PETROL_92','PETROL_95','FUEL_OIL'];
 
-// Виды топлива для формы тарифа: активные из каталога (тарифы хранят коды
-// в ВЕРХНЕМ регистре) + те, что уже заданы в самом тарифе.
-function tariffFuelCodes(tariff) {
-  const fromCatalog = (_fuelCatalog || []).filter(f => f.is_active)
-    .map(f => String(f.code).toUpperCase());
-  const fromTariff = ((tariff && tariff.fuel_prices) || [])
-    .map(fp => String(fp.fuel_type).toUpperCase());
+// @pure:tariff-fuels
+// Жалоба 09.12.2026 (Ирина): «В тарифах есть глазик, но он толком не работает,
+// а в справочнике топлива работает — тогда убери его в тарифах». Видимость вида
+// топлива решает ТОЛЬКО справочник («Скрыть/Показать», f.is_active). В формах цен
+// тарифа — только активные марки; скрытые в справочнике не показываем вовсе, а
+// флаг is_hidden из формы никогда не уходит true (старые «залипшие» скрытия
+// снимаются при первом же сохранении тарифа).
+function pickTariffFuelCodes(catalog, tariffRows, fallback) {
+  const cat = catalog || [];
+  const source = cat.length
+    ? cat.filter(f => f.is_active).map(f => String(f.code).toUpperCase())
+    // справочник не загрузился — берём то, что уже есть в тарифе
+    : ((tariffRows || []).map(fp => String(fp.fuel_type).toUpperCase()));
   const seen = new Set();
-  const codes = [...fromCatalog, ...fromTariff].filter(c => {
-    if (seen.has(c)) return false;
-    seen.add(c);
-    return true;
-  });
-  return codes.length ? codes : _TARIFF_FUELS_FALLBACK;
+  const codes = source.filter(c => (seen.has(c) ? false : (seen.add(c), true)));
+  return codes.length ? codes : fallback;
 }
 
-// Строка «глазик + цена» для одного вида топлива в форме тарифа
+// rawByCode — введённые в форме цены {КОД: строка}. Пустая цена у тарифа со
+// своими ценами в запрос не попадает (бэкенд требует цену у каждой присланной
+// строки); у формульного — уходит null, цены берутся из базового. Марки, которых
+// нет в форме (скрыты в справочнике), сохраняют уже заданную цену.
+function buildTariffFuelPrices(codes, rawByCode, formulaActive, tariffRows) {
+  const shown = new Set(codes);
+  const rows = [];
+  codes.forEach(code => {
+    const raw = parseFloat(rawByCode[code]);
+    if (formulaActive) rows.push({ fuel_type: code, price_per_liter: null, is_hidden: false });
+    else if (raw > 0) rows.push({ fuel_type: code, price_per_liter: raw, is_hidden: false });
+  });
+  (tariffRows || []).forEach(fp => {
+    const code = String(fp.fuel_type).toUpperCase();
+    if (!shown.has(code) && fp.price_per_liter != null) {
+      rows.push({ fuel_type: code, price_per_liter: Number(fp.price_per_liter), is_hidden: false });
+    }
+  });
+  return rows;
+}
+// @end:tariff-fuels
+
+function tariffFuelCodes(tariff) {
+  return pickTariffFuelCodes(_fuelCatalog, tariff && tariff.fuel_prices, _TARIFF_FUELS_FALLBACK);
+}
+
+// Строка «марка + цена» для одного вида топлива в форме тарифа
 function tariffPriceRowHtml(prefix, code, fp) {
-  const hidden = !!(fp && fp.is_hidden);
   const val = (fp && fp.price_per_liter != null) ? Number(fp.price_per_liter).toFixed(2) : '';
   return `
     <div style="display:flex;align-items:center;gap:6px" id="${prefix}-row-${code}">
-      <button type="button" class="btn btn-sm btn-ghost" id="${prefix}-eye-${code}"
-        data-hidden="${hidden ? '1' : '0'}" style="padding:2px 6px;opacity:${hidden ? '0.45' : '1'}"
-        title="Показать / скрыть вид топлива"
-        onclick="toggleTariffFuel('${prefix}', '${code}')">${hidden ? '🚫' : '👁'}</button>
-      <span style="font-size:12px;min-width:90px;color:var(--text2);${hidden ? 'text-decoration:line-through;opacity:0.55' : ''}"
-        id="${prefix}-lbl-${code}">${escHtml(fuelLabel(code))}</span>
+      <span style="font-size:12px;min-width:90px;color:var(--text2)" id="${prefix}-lbl-${code}">${escHtml(fuelLabel(code))}</span>
       <input type="number" step="0.01" min="0.01" class="form-input" id="${prefix}-price-${code}"
-        style="width:90px;font-size:13px" value="${val}" placeholder="0.00" ${hidden ? 'disabled' : ''}>
+        style="width:90px;font-size:13px" value="${val}" placeholder="0.00">
       <span style="font-size:12px;color:var(--text3)">₽/л</span>
     </div>`;
-}
-
-function toggleTariffFuel(prefix, code) {
-  const eye = document.getElementById(`${prefix}-eye-${code}`);
-  const inp = document.getElementById(`${prefix}-price-${code}`);
-  const lbl = document.getElementById(`${prefix}-lbl-${code}`);
-  if (!eye) return;
-  const hidden = eye.dataset.hidden !== '1';
-  eye.dataset.hidden = hidden ? '1' : '0';
-  eye.textContent = hidden ? '🚫' : '👁';
-  eye.style.opacity = hidden ? '0.45' : '1';
-  if (lbl) {
-    lbl.style.textDecoration = hidden ? 'line-through' : 'none';
-    lbl.style.opacity = hidden ? '0.55' : '1';
-  }
-  if (inp) inp.disabled = hidden || _tariffFormulaActive(prefix);
 }
 
 function _tariffFormulaActive(prefix) {
@@ -14018,19 +14866,15 @@ function _tariffFormulaActive(prefix) {
   return !!(sel && sel.value);
 }
 
-// Собрать цены из формы: скрытые уходят с is_hidden=true и без цены
-function collectTariffPrices(prefix, codes) {
-  return codes.map(code => {
-    const eye = document.getElementById(`${prefix}-eye-${code}`);
+// Собрать цены из формы (см. buildTariffFuelPrices); tariff — тариф до правки
+function collectTariffPrices(prefix, codes, tariff) {
+  const rawByCode = {};
+  codes.forEach(code => {
     const inp = document.getElementById(`${prefix}-price-${code}`);
-    const hidden = eye ? eye.dataset.hidden === '1' : false;
-    const raw = inp ? parseFloat(inp.value) : NaN;
-    return {
-      fuel_type: code,
-      price_per_liter: (!hidden && raw > 0) ? raw : null,
-      is_hidden: hidden,
-    };
+    rawByCode[code] = inp ? inp.value : '';
   });
+  return buildTariffFuelPrices(codes, rawByCode, _tariffFormulaActive(prefix),
+    tariff && tariff.fuel_prices);
 }
 
 // Блок «формула от базового тарифа» в форме создания/правки
@@ -14083,9 +14927,7 @@ function onTariffFormulaTypeChange(prefix) {
 function onTariffFormulaChange(prefix) {
   const active = _tariffFormulaActive(prefix);
   document.querySelectorAll(`[id^="${prefix}-price-"]`).forEach(inp => {
-    const code = inp.id.slice(`${prefix}-price-`.length);
-    const eye = document.getElementById(`${prefix}-eye-${code}`);
-    inp.disabled = active || (eye && eye.dataset.hidden === '1');
+    inp.disabled = active;
   });
   const hint = document.getElementById(`${prefix}-price-hint`);
   if (hint) hint.style.display = active ? '' : 'none';
@@ -14095,7 +14937,11 @@ function onTariffFormulaChange(prefix) {
 function tariffEffectivePrices(t) {
   const eff = (t && t.effective_fuel_prices && t.effective_fuel_prices.length)
     ? t.effective_fuel_prices : ((t && t.fuel_prices) || []);
-  return eff.filter(fp => !fp.is_hidden && fp.price_per_liter != null);
+  // видимость марки — только по справочнику топлива (жалоба 09.12.2026)
+  const activeCodes = (_fuelCatalog || []).length
+    ? new Set(_fuelCatalog.filter(f => f.is_active).map(f => String(f.code).toUpperCase())) : null;
+  return eff.filter(fp => fp.price_per_liter != null
+    && (!activeCodes || activeCodes.has(String(fp.fuel_type).toUpperCase())));
 }
 
 function tariffFormulaLabel(t) {
@@ -14134,7 +14980,6 @@ function renderDefaultTariffBlock(tariff) {
   }
   if (nameEl) nameEl.textContent = `(${escHtml(tariff.name)})`;
 
-  // Цены с «глазиком»: скрытый вид не требует цены и не предлагается клиентам.
   // Поле «доставка ₽/л» убрано из формы (правки 2026-08-26) — неактуально.
   const codes = tariffFuelCodes(tariff);
   block.innerHTML = codes.map(code => {
@@ -14179,7 +15024,7 @@ async function saveDefaultTariffPrices() {
   const msgEl = document.getElementById('tariff-save-msg');
   msgEl.style.display = 'none';
   try {
-    const fuel_prices = collectTariffPrices('dt', tariffFuelCodes(_defaultTariff));
+    const fuel_prices = collectTariffPrices('dt', tariffFuelCodes(_defaultTariff), _defaultTariff);
     if (!fuel_prices.some(fp => !fp.is_hidden && fp.price_per_liter > 0)) {
       toast('Укажите цену хотя бы для одного вида топлива'); return;
     }
@@ -14296,11 +15141,11 @@ function _baseTariffFor(t) {
 // Тело PUT для смены формулы с сохранением скрытых видов топлива и ступеней скидок тарифа
 function _tariffFormulaPutBody(t, formula) {
   return {
-    fuel_prices: (t.fuel_prices || []).map(fp => ({
-      fuel_type: fp.fuel_type,
-      price_per_liter: fp.price_per_liter,
-      is_hidden: !!fp.is_hidden,
-    })),
+    // is_hidden всегда false: скрытие тарифом убрано (жалоба 09.12.2026);
+    // строки без цены у тарифа со своими ценами бэкенд не принимает
+    fuel_prices: (t.fuel_prices || [])
+      .filter(fp => t.base_tariff_id || fp.price_per_liter != null)
+      .map(fp => ({ fuel_type: fp.fuel_type, price_per_liter: fp.price_per_liter, is_hidden: false })),
     volume_tiers: (t.volume_tiers || []).map(v => ({ min_volume: v.min_volume, discount_pct: v.discount_pct })),
     ...formula,
   };
@@ -14391,10 +15236,10 @@ function promptCreateTariff() {
     <div class="form-group">
       <label class="form-label">Цены за литр</label>
       <div style="font-size:11px;color:var(--text3);margin-bottom:6px">
-        Глазик выключает вид топлива: цена не нужна, клиентам он не предлагается.
+        Показываются виды топлива, включённые в «Справочнике топлива» (там же их можно скрыть).
       </div>
       <div id="nt-price-hint" style="display:none;font-size:11px;color:var(--text3);margin-bottom:6px">
-        Цены берутся из базового тарифа по формуле — глазиком можно скрыть лишние виды.
+        Цены берутся из базового тарифа по формуле.
       </div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
         ${fuels.map(f => tariffPriceRowHtml('nt', f, null)).join('')}
@@ -14410,7 +15255,7 @@ function promptCreateTariff() {
       if (!name) { toast('Укажите название'); return; }
       const formula = _collectTariffFormula('nt');
       if (formula === null) { toast('Укажите величину наценки или скидки'); return; }
-      const fuel_prices = collectTariffPrices('nt', fuels);
+      const fuel_prices = collectTariffPrices('nt', fuels, null);
       if (!formula.base_tariff_id
           && !fuel_prices.some(fp => !fp.is_hidden && fp.price_per_liter > 0)) {
         toast('Укажите цену хотя бы для одного вида топлива'); return;
@@ -14443,10 +15288,10 @@ async function promptEditTariff(tariffId) {
     <div class="form-group">
       <label class="form-label">Цены за литр</label>
       <div style="font-size:11px;color:var(--text3);margin-bottom:6px">
-        Глазик выключает вид топлива: цена не нужна, клиентам он не предлагается.
+        Показываются виды топлива, включённые в «Справочнике топлива» (там же их можно скрыть).
       </div>
       <div id="et-price-hint" style="display:none;font-size:11px;color:var(--text3);margin-bottom:6px">
-        Цены берутся из базового тарифа по формуле — глазиком можно скрыть лишние виды.
+        Цены берутся из базового тарифа по формуле.
       </div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
         ${fuels.map(f => {
@@ -14468,7 +15313,7 @@ async function promptEditTariff(tariffId) {
     async () => {
       const formula = _collectTariffFormula('et');
       if (formula === null) { toast('Укажите величину наценки или скидки'); return; }
-      const fuel_prices = collectTariffPrices('et', fuels);
+      const fuel_prices = collectTariffPrices('et', fuels, tariff);
       if (!formula.base_tariff_id
           && !fuel_prices.some(fp => !fp.is_hidden && fp.price_per_liter > 0)) {
         toast('Укажите цену хотя бы для одного вида топлива'); return;

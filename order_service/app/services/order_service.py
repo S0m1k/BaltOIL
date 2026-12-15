@@ -27,6 +27,7 @@ from app.services.payment_service import (
 )
 from app.services import document_service
 from app.services import contract_service
+from app.services import seller_service
 from app.services import order_audit
 from app.services import order_search
 from app.services import client_object_service
@@ -394,7 +395,10 @@ async def preview_price(
     if fuel_subtotal is not None:
         # Итог считаем от округлённой цены за литр с доставкой — той же
         # функцией, что и счёт (CRM-27)
-        vat_rate = await get_seller_vat_rate(db)
+        # Ставка НДС — выбранного продавца (staff), иначе продавца по умолчанию.
+        vat_rate = await get_seller_vat_rate(
+            db, data.seller_id if (is_staff and data.seller_id) else None
+        )
         total = order_total(fuel_subtotal, delivery_cost, data.volume, vat_rate)
         breakdown = price_first_breakdown(total, data.volume, vat_rate)
         unit_price_no_vat = breakdown["unit_no_vat"] if breakdown else None
@@ -521,6 +525,13 @@ async def create_order(
     # Валидация вида топлива по каталогу (hard-fail: неизвестный/неактивный код → 422)
     await fuel_type_service.validate_active(db, data.fuel_type)
 
+    # Продавец (наша организация) заявки — 08.12.2026, Ирина. Явный выбор — только
+    # staff (у клиента seller_id игнорируется); без выбора — продавец по умолчанию
+    # (13.12.2026, Ирина); архивный → 422. Не влияет ни на
+    # payment_type (CRM-36 решается выше по клиенту/организации), ни на состав
+    # строк счёта (Д3) — только на реквизиты, нумерацию и ставку НДС.
+    seller = await seller_service.resolve_order_seller(db, actor, data.seller_id)
+
     # Проверка остатка на складе убрана (правки 2026-07-14): продажа разрешена
     # даже при нулевом/отрицательном остатке — учёт ведётся по ёмкостям.
 
@@ -590,7 +601,7 @@ async def create_order(
     if expected_amount is not None:
         expected_amount = order_total(
             expected_amount, delivery_cost, data.volume_requested,
-            await get_seller_vat_rate(db),
+            await get_seller_vat_rate(db, seller.id),
         )
     elif delivery_cost is not None:
         log.warning(
@@ -622,6 +633,8 @@ async def create_order(
         order_kind=order_kind,
         client_id=client_id,
         organization_id=organization_id,
+        seller_id=seller.id,
+        seller=seller,
         manager_id=actor.id if is_staff else None,
         driver_id=data.driver_id if is_staff else None,
         fuel_type=data.fuel_type,
@@ -635,6 +648,10 @@ async def create_order(
         manual_price_per_liter=data.manual_price_per_liter if manual_price_used else None,
         client_comment=data.client_comment,
         manager_comment=data.manager_comment if is_staff else None,
+        accounting_comment=(
+            (data.accounting_comment or "").strip() or None
+            if actor.role == ROLE_ADMIN else None
+        ),
         status=initial_status,
         delivery_lat=delivery_lat,
         delivery_lon=delivery_lon,
@@ -677,6 +694,13 @@ async def create_order(
 
     await db.flush()
 
+    # Auto-contract: для клиента-юрлица без активного договора формируем договор
+    # поставки. Физлица и ttn_l пропускаются тихо. ДО счёта (14.12.2026): в
+    # основании счёта стоит номер договора, а с новой нашей организацией договора
+    # ещё нет ни у кого — первый счёт уходил бы клиенту без номера.
+    if ctx.client_type == "company" and order.order_kind != OrderKind.TTN_L:
+        await _ensure_contract(db, order, actor)
+
     # Auto-document: предварительный счёт при создании любой не-ttn_l заявки.
     # Порог 3000 л (Д4): крупные заявки не выставляются автоматически — менеджер
     # получает уведомление и выставляет счёт вручную. ttn_l счетов не имеет.
@@ -713,18 +737,6 @@ async def create_order(
                     await document_service.send_document_by_email(db, order, invoice_doc)
                 except Exception as exc:
                     log.warning("Auto-send invoice email failed for order %s: %s", order.id, exc)
-
-    # Auto-contract: для клиента-юрлица без активного договора формируем договор
-    # поставки. Не блокируем заявку — любая ошибка только логируется.
-    # Физлица и ttn_l пропускаются тихо.
-    if ctx.client_type == "company" and order.order_kind != OrderKind.TTN_L:
-        try:
-            existing = await contract_service.get_active_contract(db, client_id, organization_id)
-            if existing is None:
-                await contract_service.create_contract(db, client_id, actor, organization_id)
-        except Exception as exc:
-            log.warning("Auto-contract failed for client %s org %s (order %s): %s",
-                        client_id, organization_id, order.id, exc)
 
     # Re-fetch with eager-loaded status_logs
     result = await db.execute(
@@ -770,6 +782,49 @@ _CLOSED_STATUSES = {
     OrderStatus.CANCELLED: ("Отменённую", "отменённой"),
 }
 _FROZEN_IN_CLOSED = {"fuel_type", "volume_requested"}
+
+
+async def _prepare_seller_change(db: AsyncSession, order: Order) -> bool:
+    """Подготовить заявку к переносу на другую нашу организацию.
+
+    11.12.2026 перенос запрещали, если по заявке есть документы. 14.12.2026 Ирина
+    попросила переносить и текущие заявки, а счёт по ним почти всегда уже выпущен
+    (создаётся вместе с заявкой) — поэтому старый счёт аннулируется. Править его
+    на месте нельзя: regenerate_invoice сохранил бы прежнего продавца и номер, а
+    сумма пересчиталась бы по НДС нового (CRM-27).
+
+    Закрытым заявкам организация не меняется. True — был счёт, выпустить заново.
+    """
+    if order.status in _CLOSED_STATUSES:
+        genitive = _CLOSED_STATUSES[order.status][1]
+        raise ValidationError(f"Нельзя сменить организацию {genitive} заявки")
+    return await document_service.annul_for_seller_change(db, order)
+
+
+async def _ensure_contract(db: AsyncSession, order: Order, actor: TokenUser) -> None:
+    """Договор клиента с продавцом заявки: есть — ничего, нет — сформировать.
+
+    Не блокирует заявку: ошибка только логируется. Savepoint — чтобы сбой в
+    договоре не испортил транзакцию самой заявки.
+    """
+    client_id, organization_id, order_id = order.client_id, order.organization_id, order.id
+    try:
+        async with db.begin_nested():
+            existing = await contract_service.get_active_contract(
+                db, client_id, organization_id, order.seller_id
+            )
+            if existing is None:
+                await contract_service.create_contract(
+                    db, client_id, actor, organization_id, seller_id=order.seller_id
+                )
+    except contract_service.ContractNotNeeded:
+        log.info("Auto-contract skipped for order %s: organization works without contract",
+                 order_id)
+    except Exception as exc:
+        log.warning("Auto-contract failed for client %s org %s (order %s): %s",
+                    client_id, organization_id, order_id, exc)
+
+
 _MANAGER_CLOSED_EDITABLE = {"organization_id"}
 
 
@@ -824,6 +879,9 @@ def _check_edit_permissions(order: Order, actor: TokenUser, requested_fields: se
     водитель — назначенную ему заявку и свой набор (CRM-45: плюс контакт
     приёмки и комментарии, которые он узнаёт на месте).
     """
+    if "accounting_comment" in requested_fields and actor.role != ROLE_ADMIN:
+        raise ForbiddenError("Комментарий для бухгалтерии доступен только администратору")
+
     if actor.role in (ROLE_MANAGER, ROLE_ADMIN):
         _check_closed_order_edit(order, actor, requested_fields)
         return
@@ -899,7 +957,7 @@ async def _recompute_expected_amount(db: AsyncSession, order: Order) -> None:
             return
         order.expected_amount = order_total(
             expected, delivery_cost, float(order.volume_requested or 0),
-            await get_seller_vat_rate(db),
+            await get_seller_vat_rate(db, order.seller_id),
         )
     except Exception as exc:
         log.warning("recompute_expected_amount failed for order %s (non-fatal): %s",
@@ -992,9 +1050,33 @@ async def update_order(
                         "Указанная организация не найдена среди организаций клиента заявки"
                     )
 
+    # Смена продавца (08.12.2026, Ирина): только staff (клиент/водитель получают 403
+    # уже в _check_edit_permissions — seller_id нет в их наборах полей). Новый
+    # продавец должен быть активным (422). Выпущенный счёт аннулируется, новый
+    # выпускается ниже, после пересчёта суммы (14.12.2026).
+    new_seller = None
+    reissue_invoice = False
+    if data.seller_id is not None and data.seller_id != order.seller_id:
+        new_seller = await seller_service.require_active(db, data.seller_id)
+        reissue_invoice = await _prepare_seller_change(db, order)
+
     # Снимок «до» для журнала действий (CRM-44) — снимаем ДО любых мутаций,
     # чтобы в него попали и косвенные правки (пересчёт сумм по объёму).
     _audit_before = _audit_snapshot(order)
+
+    seller_vat_changed = False
+    if new_seller is not None:
+        old_seller = await seller_service.require(db, order.seller_id)
+        seller_vat_changed = (
+            await get_seller_vat_rate(db, old_seller.id)
+            != await get_seller_vat_rate(db, new_seller.id)
+        )
+        order.seller_id = new_seller.id
+        order.seller = new_seller
+        order_audit.record(
+            db, order.id, actor, order_audit.ACTION_FIELD,
+            field="seller", old_value=old_seller.title, new_value=new_seller.title,
+        )
 
     # Track if we need to set pending_driver_ack
     was_accepted = order.status == OrderStatus.ACCEPTED
@@ -1011,6 +1093,18 @@ async def update_order(
             return
         if new and (new or "").strip() != (old or "").strip():
             order.driver_comment_ack_at = None
+
+    # Комментарий для бухгалтерии: в журнал пишем сами и НЕ помечаем заявку
+    # изменённой — иначе водитель получил бы «подтвердите изменения» из-за
+    # текста, которого ему не видно.
+    if data.accounting_comment is not None:
+        new_note = data.accounting_comment.strip() or None
+        if new_note != order.accounting_comment:
+            order_audit.record(
+                db, order.id, actor, order_audit.ACTION_FIELD, field="accounting_comment",
+                old_value=order.accounting_comment, new_value=new_note,
+            )
+            order.accounting_comment = new_note
 
     if data.manager_comment is not None:
         _reset_comment_ack(order.manager_comment, data.manager_comment)
@@ -1116,7 +1210,7 @@ async def update_order(
         # «поглощает» — итог сводится ценой за литр (CRM-27, 2026-09-02).
         order.delivery_cost = data.delivery_cost
 
-        _vat_rate = await get_seller_vat_rate(db)
+        _vat_rate = await get_seller_vat_rate(db, order.seller_id)
         _vol_req = float(order.volume_requested or 0)
         if data.expected_amount is None and fuel_expected is not None:
             order.expected_amount = order_total(
@@ -1138,7 +1232,9 @@ async def update_order(
 
     # Смена топлива/объёма меняет стоимость — пересчитываем, если сумма
     # не передана явно в этом же запросе (staff может задать вручную).
-    if (({"fuel_type", "volume", "organization"} & set(changed_keys))
+    # Смена продавца с другой ставкой НДС тоже двигает итог (CRM-27: сумма
+    # считается от цены за литр без НДС по ставке продавца).
+    if ((({"fuel_type", "volume", "organization"} & set(changed_keys)) or seller_vat_changed)
             and data.expected_amount is None):
         _expected_before = order.expected_amount
         await _recompute_expected_amount(db, order)
@@ -1161,7 +1257,14 @@ async def update_order(
     # staff и только если суммовые поля затронуты (карандашики клиента/водителя
     # сумму не меняют до согласования). Ошибка не блокирует сохранение заявки.
     _amount_touched = bool({"amount", "volume", "fuel_type"} & set(changed_keys))
-    if is_staff and _amount_touched and order.order_kind not in _NO_INVOICE_KINDS:
+    if new_seller is not None:
+        if order.order_kind == OrderKind.COMPANY:
+            await _ensure_contract(db, order, actor)
+        if reissue_invoice:
+            # Без try: если новый счёт не выпустить, не должен пропасть и старый —
+            # ошибка откатывает весь перенос.
+            await document_service.generate_invoice(db, order, actor)
+    elif is_staff and _amount_touched and order.order_kind not in _NO_INVOICE_KINDS:
         try:
             async with db.begin_nested():
                 await document_service.regenerate_invoice(db, order, actor)
@@ -1522,7 +1625,8 @@ async def transition_status(
         ttn_kind = resolve_ttn_kind(order.order_kind)
         ttn = (data.ttn_number or "").strip()
         if not ttn:
-            ttn = await generate_ttn_number(db, ttn_kind)
+            _seller = await seller_service.require(db, order.seller_id)
+            ttn = await generate_ttn_number(db, ttn_kind, seller_code=_seller.code)
         order.ttn_number = ttn
         order.ttn_kind = ttn_kind.value
 
@@ -1566,7 +1670,7 @@ async def transition_status(
             if recalc is not None:
                 # Итог сводим через цену за литр без НДС — как в счёте (CRM-27)
                 order.final_amount = order_total(
-                    recalc, order.delivery_cost, vol_fact, await get_seller_vat_rate(db),
+                    recalc, order.delivery_cost, vol_fact, await get_seller_vat_rate(db, order.seller_id),
                 )
             else:
                 log.warning(

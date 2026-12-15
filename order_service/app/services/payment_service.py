@@ -33,12 +33,22 @@ _CREDIT_PAYMENT_TYPES = frozenset({
 })
 
 
-async def get_seller_snapshot(db: AsyncSession) -> dict:
-    """Загрузить реквизиты продавца из БД для подстановки в документы и счета."""
+async def get_seller_snapshot(db: AsyncSession, seller_id=None) -> dict:
+    """Загрузить реквизиты продавца из БД для подстановки в документы и счета.
+
+    seller_id — продавец заявки (08.12.2026); None — продавец по умолчанию.
+    """
     from sqlalchemy import select as _select
+    from app.services import seller_service
+    if seller_id is None:
+        seller_id = await seller_service.get_default_id(db)
     result = await db.execute(
         _select(LegalEntity)
-        .where(LegalEntity.effective_to.is_(None), LegalEntity.is_active.is_(True))
+        .where(
+            LegalEntity.seller_id == seller_id,
+            LegalEntity.effective_to.is_(None),
+            LegalEntity.is_active.is_(True),
+        )
         .order_by(LegalEntity.effective_from.desc())
         .limit(1)
     )

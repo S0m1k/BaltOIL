@@ -104,18 +104,23 @@ def test_normalize_uppercases_codes_and_defaults_hidden_to_false():
                     "is_hidden": False}]
 
 
+# 09.12.2026, Ирина: глазик в тарифах убран, скрываем только в справочнике топлива —
+# is_hidden у строк тарифа игнорируется (см. tests/test_tariff_eye_removed.py).
 def test_normalize_accepts_orm_like_objects():
     class FP:
         fuel_type = "PETROL_92"
         price_per_liter = D("58")
         is_hidden = True
 
-    assert normalize_rows([FP()])[0]["is_hidden"] is True
+    out = normalize_rows([FP()])[0]
+    assert out["fuel_type"] == "PETROL_92" and out["is_hidden"] is False
 
 
-def test_hidden_fuel_is_not_available_for_ordering():
+# 09.12.2026, Ирина: глазик в тарифах убран, скрываем только в справочнике топлива —
+# is_hidden у строк тарифа игнорируется (см. tests/test_tariff_eye_removed.py).
+def test_hidden_flag_on_tariff_row_no_longer_hides_price():
     rows = [row("DIESEL_SUMMER", "60"), row("PETROL_92", "58", hidden=True)]
-    assert visible_prices(rows) == {"DIESEL_SUMMER": D("60")}
+    assert visible_prices(rows) == {"DIESEL_SUMMER": D("60"), "PETROL_92": D("58")}
 
 
 def test_visible_fuel_without_price_is_skipped():
@@ -131,17 +136,21 @@ def test_formula_tariff_derives_all_visible_base_fuels():
                                    "PETROL_92": D("55.0000")}
 
 
-def test_formula_tariff_skips_fuels_hidden_in_base():
+# 09.12.2026, Ирина: глазик в тарифах убран, скрываем только в справочнике топлива —
+# is_hidden у строк тарифа игнорируется (см. tests/test_tariff_eye_removed.py).
+def test_formula_tariff_ignores_hidden_in_base():
     base = [row("DIESEL_SUMMER", "60"), row("PETROL_92", "50", hidden=True)]
     out = derive_price_rows(base, [], "fixed", D("1"))
-    assert [r["fuel_type"] for r in out] == ["DIESEL_SUMMER"]
+    assert [r["fuel_type"] for r in out] == ["DIESEL_SUMMER", "PETROL_92"]
 
 
-def test_formula_tariff_own_hidden_flag_wins_over_base():
+# 09.12.2026, Ирина: глазик в тарифах убран, скрываем только в справочнике топлива —
+# is_hidden у строк тарифа игнорируется (см. tests/test_tariff_eye_removed.py).
+def test_formula_tariff_own_hidden_flag_is_ignored():
     base = [row("DIESEL_SUMMER", "60"), row("PETROL_92", "50")]
     own = [row("PETROL_92", None, hidden=True)]
     out = derive_price_rows(base, own, "percent", D("0"))
-    assert visible_prices(out) == {"DIESEL_SUMMER": D("60.0000")}
+    assert visible_prices(out) == {"DIESEL_SUMMER": D("60.0000"), "PETROL_92": D("50.0000")}
 
 
 def test_base_price_change_propagates_on_read():
@@ -170,11 +179,11 @@ def test_unchanged_price_writes_nothing():
     assert diff_price_rows([row("PETROL_95", "70")], [row("PETROL_95", "70")]) == []
 
 
-def test_hiding_and_showing_are_logged():
-    hidden = diff_price_rows([row("PETROL_95", "70")], [row("PETROL_95", "70", hidden=True)])
-    assert [c["change_kind"] for c in hidden] == [CHANGE_HIDDEN]
-    shown = diff_price_rows([row("PETROL_95", "70", hidden=True)], [row("PETROL_95", "70")])
-    assert [c["change_kind"] for c in shown] == [CHANGE_SHOWN]
+# 09.12.2026, Ирина: глазик в тарифах убран, скрываем только в справочнике топлива —
+# is_hidden у строк тарифа игнорируется (см. tests/test_tariff_eye_removed.py).
+def test_hiding_and_showing_are_not_logged_any_more():
+    assert diff_price_rows([row("PETROL_95", "70")], [row("PETROL_95", "70", hidden=True)]) == []
+    assert diff_price_rows([row("PETROL_95", "70", hidden=True)], [row("PETROL_95", "70")]) == []
 
 
 def test_removed_fuel_is_logged():
@@ -183,12 +192,14 @@ def test_removed_fuel_is_logged():
     assert changes[0]["old_price"] == D("40")
 
 
-def test_price_and_visibility_change_produce_two_records():
+# 09.12.2026, Ирина: глазик в тарифах убран, скрываем только в справочнике топлива —
+# is_hidden у строк тарифа игнорируется (см. tests/test_tariff_eye_removed.py).
+def test_price_change_with_hidden_flag_logs_only_price():
     changes = diff_price_rows(
         [row("DIESEL_WINTER", "65")],
         [row("DIESEL_WINTER", "68", hidden=True)],
     )
-    assert [c["change_kind"] for c in changes] == [CHANGE_PRICE, CHANGE_HIDDEN]
+    assert [c["change_kind"] for c in changes] == [CHANGE_PRICE]
 
 
 def test_changes_are_sorted_by_fuel_code():

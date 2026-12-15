@@ -11,6 +11,7 @@ class DriverOrderInfo(BaseModel):
     order_kind: str      # вид заявки: individual|company|ttn_l — секции отчёта
     ttn_number: str | None = None
     ttn_kind: str | None = None  # тип ТТН: company (Ю) | individual (Ф) | special (Л)
+    seller_title: str | None = None  # кто отгружал (наша организация), 13.12.2026
     fuel_type: str
     volume_delivered: float | None
     delivery_address: str

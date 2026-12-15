@@ -4,8 +4,8 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
 from app.database import engine, Base
-from app.models import order, order_status_log, order_counter, payment, legal_entity, document, tariff, contract, fuel_type_catalog, client_object, transport  # noqa: F401 — register all models
-from app.routers import orders, fuel_types, payments, legal_entity as legal_entity_router, documents, finance, tariffs, clients as clients_router, contracts as contracts_router, client_objects as client_objects_router
+from app.models import order, order_status_log, order_counter, payment, legal_entity, seller, document, tariff, contract, fuel_type_catalog, client_object, transport  # noqa: F401 — register all models
+from app.routers import orders, fuel_types, payments, legal_entity as legal_entity_router, documents, finance, tariffs, clients as clients_router, contracts as contracts_router, client_objects as client_objects_router, sellers as sellers_router
 from app.routers import transport_directory as transport_directory_router
 from app.routers import transport_orders as transport_orders_router
 from app.routers import internal as internal_router
@@ -71,6 +71,7 @@ app.include_router(orders.router, prefix="/api/v1")
 app.include_router(fuel_types.router, prefix="/api/v1")
 app.include_router(payments.router, prefix="/api/v1")
 app.include_router(legal_entity_router.router, prefix="/api/v1")
+app.include_router(sellers_router.router, prefix="/api/v1")
 app.include_router(documents.router, prefix="/api/v1")
 app.include_router(finance.router, prefix="/api/v1")
 app.include_router(tariffs.router, prefix="/api/v1")

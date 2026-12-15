@@ -136,6 +136,14 @@ def test_ttn_number_column():
     assert _first_data_row(ws2)[4].value == "—"
 
 
+def test_shipper_column_tells_equal_ttn_numbers_apart():
+    # 13.12.2026, Ирина: у новой организации ТТН с нуля, «должно быть кто отгружал»
+    ws = _sheet({"payments": [_payment(seller_title="ООО Новая")]})
+    assert _header_row(ws)[12].value == "Отгрузил"
+    assert _first_data_row(ws)[12].value == "ООО Новая"
+    assert _first_data_row(_sheet({"payments": [_payment()]}))[12].value == "—"
+
+
 def test_codes_translated_to_russian():
     ws = _sheet({"payments": [_payment()]})
     row = _first_data_row(ws)

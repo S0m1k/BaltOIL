@@ -4,7 +4,7 @@ from datetime import datetime
 from decimal import Decimal
 from sqlalchemy import (
     String, Text, Numeric, DateTime, Enum as SAEnum,
-    Integer, Boolean, func
+    Integer, Boolean, ForeignKey, func
 )
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -103,6 +103,15 @@ class Order(Base):
     # или legacy-заявка. Soft FK на organizations.id в auth_service БД (FK не создаём).
     organization_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True, index=True)
 
+    # Продавец (наша организация), от которой заявка: по нему берутся реквизиты,
+    # нумерация счетов/договоров/ТТН. Заявки до появления продавцов — у продавца
+    # по умолчанию (бэкфилл миграции 0038). selectin — без join, чтобы работал
+    # SELECT ... FOR UPDATE и не было lazy-load в async-сериализации ответа.
+    seller_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("sellers.id"), nullable=False, index=True
+    )
+    seller: Mapped["Seller"] = relationship("Seller", lazy="selectin")
+
     # Кто обрабатывает
     manager_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     driver_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True, index=True)
@@ -130,6 +139,8 @@ class Order(Base):
     # Комментарии
     client_comment: Mapped[str | None] = mapped_column(Text, nullable=True)
     manager_comment: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Комментарий для бухгалтерии (14.12.2026, Ирина): видит и правит только админ
+    accounting_comment: Mapped[str | None] = mapped_column(Text, nullable=True)
     rejection_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     # Статус оплаты (отдельно от статуса заявки)

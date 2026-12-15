@@ -55,6 +55,11 @@ class Organization(Base):
 
     contract_number: Mapped[str | None] = mapped_column(String(100), nullable=True)
     billing_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # Работает без договора (14.12.2026, Ирина): договор не формируется,
+    # основание счёта — заявка (order_service::_invoice_basis)
+    no_contract: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=sa.false(), nullable=False
+    )
 
     # Заметка сотрудников рядом с названием организации (CRM-62). Клиенту не отдаётся.
     manager_comment: Mapped[str | None] = mapped_column(Text, nullable=True)

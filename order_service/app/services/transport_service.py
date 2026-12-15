@@ -41,7 +41,7 @@ from app.schemas.order import OrderStatusTransitionRequest
 from app.schemas.transport import (
     TransportDeliverRequest, TransportOrderCreateRequest, TransportOrderUpdateRequest,
 )
-from app.services import fuel_type_service, order_audit, transport_driver
+from app.services import fuel_type_service, order_audit, seller_service, transport_driver
 from app.services.order_number import generate_order_number
 from app.services.transport_formulas import recompute, supplier_payments_total
 
@@ -213,7 +213,11 @@ async def create_transport_order(
     # Если резолв не удался — заявка создаётся без водителя, назначат руками.
     driver_id = data.driver_id or await transport_driver.resolve_transport_driver_id()
 
+    # Перевозка — внутренний учёт, продавца не выбирают: продавец по умолчанию.
+    default_seller = await seller_service.get_default(db)
     order = Order(
+        seller_id=default_seller.id,
+        seller=default_seller,
         order_number=await generate_order_number(db, OrderKind.TRANSPORT),
         order_kind=OrderKind.TRANSPORT,
         client_id=actor.id,          # оформивший менеджер; в списке — «ПЕРЕВОЗКА»

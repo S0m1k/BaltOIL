@@ -9,6 +9,7 @@
 """
 import logging
 import uuid
+from typing import NamedTuple
 
 import httpx
 
@@ -21,8 +22,15 @@ log = logging.getLogger(__name__)
 MAX_BATCH = 10_000
 
 
-async def fetch_ttn_numbers(order_ids: list[uuid.UUID]) -> dict[uuid.UUID, str]:
-    """{order_id: ttn_number} для заявок, у которых ТТН присвоена."""
+class TtnInfo(NamedTuple):
+    ttn_number: str
+    # Кто отгружал (13.12.2026): ряды ТТН у наших организаций независимы,
+    # одинаковый номер может быть у обеих.
+    seller_title: str | None
+
+
+async def fetch_ttn_info(order_ids: list[uuid.UUID]) -> dict[uuid.UUID, TtnInfo]:
+    """{order_id: (номер ТТН, кто отгружал)} для заявок, у которых ТТН присвоена."""
     unique_ids = list(dict.fromkeys(oid for oid in order_ids if oid))
     if not unique_ids:
         return {}
@@ -43,13 +51,13 @@ async def fetch_ttn_numbers(order_ids: list[uuid.UUID]) -> dict[uuid.UUID, str]:
         log.warning("ttn_lookup: не удалось получить номера ТТН (не критично): %s", exc)
         return {}
 
-    out: dict[uuid.UUID, str] = {}
+    out: dict[uuid.UUID, TtnInfo] = {}
     for row in r.json():
         ttn = row.get("ttn_number")
         if not ttn:
             continue
         try:
-            out[uuid.UUID(str(row["order_id"]))] = ttn
+            out[uuid.UUID(str(row["order_id"]))] = TtnInfo(ttn, row.get("seller_title"))
         except (KeyError, ValueError):
             continue
     return out

@@ -62,6 +62,8 @@ class TransactionResponse(BaseModel):
     # Номер ТТН заявки. Заполняется только в сводном отчёте (батч-запрос
     # в order_service); в обычном списке операций остаётся None.
     ttn_number: str | None = None
+    # Кто отгружал (наша организация) — оттуда же; 13.12.2026.
+    seller_title: str | None = None
     client_id: uuid.UUID | None
     client_name: str | None
     driver_id: uuid.UUID | None

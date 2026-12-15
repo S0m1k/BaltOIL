@@ -43,6 +43,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.order import OrderKind
 from app.models.order_counter import OrderKindCounter
+from app.services.seller_numbering import is_legacy_seller
 
 
 class TtnKind(str, enum.Enum):
@@ -93,11 +94,16 @@ def resolve_ttn_kind(order_kind: OrderKind | str | None) -> TtnKind:
     return _ORDER_KIND_TO_TTN_KIND.get(str(value or ""), TtnKind.COMPANY)
 
 
-def counter_key(kind: TtnKind, year: int) -> str:
-    """Ключ строки счётчика в order_kind_counters."""
-    if kind is _LEGACY_KEY_KIND:
-        return f"ttn-{year}"
-    return f"ttn-{year}-{kind.value}"
+def counter_key(kind: TtnKind, year: int, seller_code: str | None = None) -> str:
+    """Ключ строки счётчика в order_kind_counters.
+
+    08.12.2026 (вторая наша организация): у исторического продавца (и без
+    указания продавца) ключ прежний; у остальных — с префиксом "{код}:", ряд с нуля.
+    """
+    base = f"ttn-{year}" if kind is _LEGACY_KEY_KIND else f"ttn-{year}-{kind.value}"
+    if seller_code is None or is_legacy_seller(seller_code):
+        return base
+    return f"{seller_code}:{base}"
 
 
 def format_ttn_number(kind: TtnKind, year: int, seq: int) -> str:
@@ -110,6 +116,7 @@ async def generate_ttn_number(
     kind: TtnKind,
     *,
     now: datetime | None = None,
+    seller_code: str | None = None,
 ) -> str:
     """Атомарно выдать следующий номер ТТН для указанного типа контрагента."""
     if kind not in ISSUABLE_TTN_KINDS:
@@ -120,7 +127,7 @@ async def generate_ttn_number(
     year = (now or datetime.now(timezone.utc)).year
     stmt = (
         pg_insert(OrderKindCounter)
-        .values(kind=counter_key(kind, year), last_seq=1)
+        .values(kind=counter_key(kind, year, seller_code), last_seq=1)
         .on_conflict_do_update(
             index_elements=["kind"],
             set_={"last_seq": OrderKindCounter.last_seq + 1},

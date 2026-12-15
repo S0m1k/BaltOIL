@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.models.order import Order, OrderKind
+from app.models.seller import Seller
 from app.config import get_settings
 from app.schemas.fuel_type import FuelTypeInfo
 from app.schemas.driver_report import DriverOrderInfo
@@ -101,6 +102,7 @@ class TtnLookupRequest(BaseModel):
 class TtnLookupItem(BaseModel):
     order_id: uuid.UUID
     ttn_number: str | None = None
+    seller_title: str | None = None  # кто отгружал: номера ТТН у организаций совпадают
 
 
 @router.post(
@@ -116,6 +118,13 @@ async def internal_ttn_numbers(
     """Один запрос на весь отчёт — вместо N обращений по каждой операции."""
     if not payload.order_ids:
         return []
-    stmt = select(Order.id, Order.ttn_number).where(Order.id.in_(payload.order_ids))
+    stmt = (
+        select(Order.id, Order.ttn_number, Seller.title)
+        .join(Seller, Seller.id == Order.seller_id)
+        .where(Order.id.in_(payload.order_ids))
+    )
     rows = (await db.execute(stmt)).all()
-    return [TtnLookupItem(order_id=oid, ttn_number=ttn) for oid, ttn in rows]
+    return [
+        TtnLookupItem(order_id=oid, ttn_number=ttn, seller_title=title)
+        for oid, ttn, title in rows
+    ]

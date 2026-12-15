@@ -45,6 +45,7 @@ class LegalEntityCreate(BaseModel):
 
 class LegalEntityResponse(BaseModel):
     id: uuid.UUID
+    seller_id: uuid.UUID
     name: str
     short_name: str | None
     inn: str

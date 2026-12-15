@@ -2,6 +2,7 @@ from .order import Order, OrderStatus, OrderKind, PaymentType
 from .order_status_log import OrderStatusLog
 from .payment import Payment, PaymentStatus, PaymentMethod, PaymentKind
 from .order_counter import OrderKindCounter
+from .seller import Seller
 from .legal_entity import LegalEntity
 from .document import Document, DocumentType, DocumentStatus
 from .tariff import Tariff, TariffFuelPrice, TariffVolumeTier, TariffPriceHistory
@@ -21,6 +22,7 @@ __all__ = [
     "OrderStatusLog",
     "Payment", "PaymentStatus", "PaymentMethod", "PaymentKind",
     "OrderKindCounter",
+    "Seller",
     "LegalEntity",
     "Document", "DocumentType", "DocumentStatus",
     "Tariff", "TariffFuelPrice", "TariffVolumeTier", "TariffPriceHistory",

@@ -5,6 +5,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 from app.models.order import OrderStatus, OrderKind, PaymentType
 from .order_status_log import OrderStatusLogResponse
+from .seller import SellerBrief
 
 
 class PricePreviewRequest(BaseModel):
@@ -19,6 +20,8 @@ class PricePreviewRequest(BaseModel):
     manual_delivery_cost: Decimal | None = Field(None, ge=0)
     # Ручная цена за литр (правки 2026-10-01, только staff): перекрывает тариф.
     manual_price_per_liter: Decimal | None = Field(None, gt=0, le=100000)
+    # Продавец (08.12.2026, только staff): от него ставка НДС в итоге. Нет — по умолчанию.
+    seller_id: uuid.UUID | None = None
 
 
 class PricePreviewResponse(BaseModel):
@@ -64,6 +67,9 @@ class OrderCreateRequest(BaseModel):
     # Только для менеджера/админа: создать от имени конкретного клиента
     client_id: uuid.UUID | None = None
     manager_comment: str | None = None
+    # Комментарий для бухгалтерии (14.12.2026, Ирина) — только админ, у остальных
+    # ролей поле игнорируется при создании и не отдаётся в ответах.
+    accounting_comment: str | None = Field(None, max_length=2000)
     # Назначить конкретного водителя (NULL = все видят, пул)
     driver_id: uuid.UUID | None = None
     # Создать как ТТН-Л (только менеджер)
@@ -78,6 +84,10 @@ class OrderCreateRequest(BaseModel):
     # «Ждём оплату» при создании (правки 2026-07-25, только staff):
     # ставит shipment_override='hold' — водитель видит красное «ждём оплату».
     shipment_hold: bool = False
+    # Продавец — наша организация, от которой заявка (08.12.2026, Ирина). Только
+    # staff; у клиента поле ИГНОРИРУЕТСЯ (продавца ему выбирать не дано). Нет —
+    # продавец по активному договору организации (если он один), иначе по умолчанию.
+    seller_id: uuid.UUID | None = None
 
     # Минимальный объём (300 л) проверяется в order_service.create_order,
     # т.к. менеджер/админ может оформить заявку на любой объём (правка 2026-06-16).
@@ -88,6 +98,8 @@ class OrderUpdateRequest(BaseModel):
     Клиент/водитель — ограниченный набор (топливо/объём/адрес/дата),
     права проверяются в order_service.update_order."""
     manager_comment: str | None = None
+    # Только админ, в любом статусе заявки; пустая строка — очистить
+    accounting_comment: str | None = Field(None, max_length=2000)
     desired_date: datetime | None = None
     driver_id: uuid.UUID | None = None
     expected_amount: Decimal | None = Field(None, ge=0)
@@ -108,6 +120,9 @@ class OrderUpdateRequest(BaseModel):
     # "Передано или нет" различается в order_service.update_order через
     # model_fields_set (exclude_none скрыл бы намеренный null).
     organization_id: uuid.UUID | None = None
+    # Смена продавца (только staff; клиенту/водителю — 403). Выпущенный счёт
+    # аннулируется и выпускается заново от нового продавца (14.12.2026).
+    seller_id: uuid.UUID | None = None
 
 
 class OrderStatusTransitionRequest(BaseModel):
@@ -142,6 +157,8 @@ class OrderResponse(BaseModel):
     order_kind: OrderKind
     client_id: uuid.UUID
     organization_id: uuid.UUID | None = None
+    seller_id: uuid.UUID | None = None
+    seller: SellerBrief | None = None
     fuel_type: str
     volume_requested: float
     volume_delivered: float | None
@@ -162,6 +179,7 @@ class OrderResponse(BaseModel):
     driver_id: uuid.UUID | None
     client_comment: str | None
     manager_comment: str | None
+    accounting_comment: str | None = None  # только admin (routers/orders.py::_hide_internal)
     rejection_reason: str | None
     is_archived: bool
     created_at: datetime
@@ -207,6 +225,8 @@ class OrderListResponse(BaseModel):
     order_kind: OrderKind
     client_id: uuid.UUID
     organization_id: uuid.UUID | None = None
+    seller_id: uuid.UUID | None = None
+    seller: SellerBrief | None = None
     fuel_type: str
     volume_requested: float
     volume_delivered: float | None
@@ -221,6 +241,7 @@ class OrderListResponse(BaseModel):
     driver_id: uuid.UUID | None
     client_comment: str | None
     manager_comment: str | None
+    accounting_comment: str | None = None  # только admin (routers/orders.py::_hide_internal)
     payment_type: PaymentType
     payment_status: str
     rejection_reason: str | None = None

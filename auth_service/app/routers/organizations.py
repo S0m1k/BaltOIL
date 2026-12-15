@@ -9,7 +9,7 @@ from app.models.user import UserRole
 from app.core.dependencies import CurrentUser, require_roles
 from app.schemas.organization import (
     OrganizationResponse, OrganizationMemberResponse, OrganizationFileResponse,
-    OrganizationCommentRequest,
+    OrganizationCommentRequest, OrganizationNoContractRequest,
     CreateOrganizationRequest, UpdateOrganizationRequest,
     UpdateOrganizationCommercialRequest, AddMemberRequest,
 )
@@ -40,6 +40,7 @@ async def list_organizations(
     db: Annotated[AsyncSession, Depends(get_db)],
     user_id: uuid.UUID | None = Query(None, description="Чьи организации (только staff)"),
     search: str | None = Query(None, description="Поиск по названию/ИНН (только staff, все организации)"),
+    archived: bool = Query(False, description="Показать архивные вместо рабочих (только staff)"),
 ):
     """Организации текущего пользователя.
 
@@ -49,7 +50,7 @@ async def list_organizations(
     if current_user.role in _STAFF:
         if user_id:
             return await svc.list_user_organizations(db, user_id)
-        return await svc.list_all_organizations(db, search)
+        return await svc.list_all_organizations(db, search, archived=archived)
     return _for_viewer(await svc.list_user_organizations(db, current_user.id), current_user)
 
 
@@ -91,6 +92,17 @@ async def set_manager_comment(
 ):
     """Заметка сотрудников рядом с названием организации (CRM-62) — только staff."""
     return await svc.set_manager_comment(db, org_id, current_user, data.comment)
+
+
+@router.put("/{org_id}/no-contract", response_model=OrganizationResponse)
+async def set_no_contract(
+    org_id: uuid.UUID,
+    data: OrganizationNoContractRequest,
+    current_user: CurrentUser,
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    """Организация работает без договора (14.12.2026) — только staff."""
+    return await svc.set_no_contract(db, org_id, current_user, data.no_contract)
 
 
 @router.get("/{org_id}/files", response_model=list[OrganizationFileResponse])
@@ -163,6 +175,16 @@ async def archive_organization(
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     await svc.archive_organization(db, org_id, current_user)
+
+
+@router.post("/{org_id}/restore", response_model=OrganizationResponse)
+async def restore_organization(
+    org_id: uuid.UUID,
+    current_user: CurrentUser,
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    """Вернуть организацию из архива — только staff (13.12.2026, Ирина)."""
+    return await svc.restore_organization(db, org_id, current_user)
 
 
 @router.get("/{org_id}/members", response_model=list[OrganizationMemberResponse])

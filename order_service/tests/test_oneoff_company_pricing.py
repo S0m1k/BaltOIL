@@ -98,7 +98,7 @@ def spy(monkeypatch):
             "base_delivery_cost": None,
         }
 
-    async def fake_vat_rate(db):
+    async def fake_vat_rate(db, *_a):
         return 20
 
     monkeypatch.setattr(order_service, "get_client_context", fake_get_client_context)

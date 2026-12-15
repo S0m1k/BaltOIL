@@ -139,6 +139,23 @@ async def list_default_tariffs(db: AsyncSession, actor: TokenUser) -> list[Tarif
     return tariffs
 
 
+def _normalize_fuel_prices(fuel_prices: list[dict], is_formula: bool = False) -> list[dict]:
+    """Привести строки цен к виду для записи: is_hidden в БД всегда false.
+
+    11.12.2026: глазик в тарифах убран 09.12 (видимость — только справочник топлива),
+    но старый клиент (кэш SPA, мобилка) может прислать is_hidden=true. Строка
+    «скрыта и без цены» = «не продаём» — отбрасываем (иначе станет «видимой без
+    цены» и заявка получит expected_amount=None); скрытая с ценой — сохраняем
+    как обычную. У формульного тарифа строки не отбрасываем, только сбрасываем флаг.
+    """
+    rows: list[dict] = []
+    for fp in fuel_prices:
+        if not is_formula and fp.get("is_hidden") and fp.get("price_per_liter") is None:
+            continue
+        rows.append({**fp, "is_hidden": False})
+    return rows
+
+
 def _validate_fuel_prices(fuel_prices: list[dict], is_formula: bool = False) -> None:
     """Правки CRM-33: цена обязательна ТОЛЬКО для видимых видов топлива.
 
@@ -218,7 +235,7 @@ def _add_price_rows(db: AsyncSession, tariff_id: uuid.UUID, fuel_prices: list[di
             tariff_id=tariff_id,
             fuel_type=fp["fuel_type"].upper(),
             price_per_liter=None if price is None else Decimal(str(price)),
-            is_hidden=bool(fp.get("is_hidden", False)),
+            is_hidden=False,  # глазик убран 09.12.2026
         ))
 
 
@@ -276,6 +293,7 @@ async def create_tariff(
 ) -> Tariff:
     _check_staff(actor)
     is_formula = base_tariff_id is not None
+    fuel_prices = _normalize_fuel_prices(fuel_prices, is_formula=is_formula)
     _validate_fuel_prices(fuel_prices, is_formula=is_formula)
     _validate_tiers(volume_tiers)
     await _validate_formula(db, base_tariff_id, formula_type, formula_value)
@@ -362,6 +380,7 @@ async def update_tariff(
         new_formula_value = tariff.formula_value
         new_round_to = tariff.formula_round_to
 
+    fuel_prices = _normalize_fuel_prices(fuel_prices, is_formula=new_base_id is not None)
     _validate_fuel_prices(fuel_prices, is_formula=new_base_id is not None)
     _validate_tiers(volume_tiers)
 

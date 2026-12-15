@@ -352,6 +352,7 @@ async def export_xlsx(
                 else str(order.order_kind or "")
             ),
             "ttn_number":   order.ttn_number,
+            "seller_title": order.seller.title if order.seller else None,
             "client_name":  getattr(order, "buyer_name", None),
             "payment_type": (
                 order.payment_type.value

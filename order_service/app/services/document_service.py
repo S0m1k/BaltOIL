@@ -30,6 +30,8 @@ from app.models.payment import Payment, PaymentStatus
 from app.core.dependencies import TokenUser
 from app.core.exceptions import ValidationError, NotFoundError
 from app.services import fuel_type_service
+from app.models.seller import Seller, LEGACY_SELLER_CODE
+from app.services import seller_media, seller_numbering
 from app.services.legal_entity_service import get_seller_snapshot
 from app.services.money import (
     DEFAULT_VAT_RATE, invoice_display_number, price_first_breakdown,
@@ -74,22 +76,32 @@ TEMPLATES_DIR = Path(__file__).parent.parent / "templates"
 
 # ── Факсимиле (подпись/печать продавца) — читаются с диска, без миграции БД ────
 
-def _legal_image_data_uri(filename: str) -> str | None:
-    """Прочитать факсимиле из MEDIA_ROOT/legal и вернуть как data: URI для PDF."""
-    path = MEDIA_ROOT / "legal" / filename
-    if not path.exists():
+def _legal_image_data_uri(filename: str, seller: Seller | None = None) -> str | None:
+    """Прочитать факсимиле продавца и вернуть как data: URI для PDF.
+
+    Файлы лежат на продавца (MEDIA_ROOT/legal/{seller_id}/...); для исторического
+    продавца (и без указания продавца) — фоллбэк на прежние глобальные файлы
+    MEDIA_ROOT/legal/signature.png, чтобы загруженное раньше не пропало.
+    """
+    path = seller_media.find_existing(
+        MEDIA_ROOT,
+        getattr(seller, "id", None),
+        getattr(seller, "code", None),
+        filename,
+    )
+    if path is None:
         return None
     data = path.read_bytes()
     mime = "image/png" if data.startswith(b"\x89PNG") else "image/jpeg"
     return f"data:{mime};base64,{base64.b64encode(data).decode()}"
 
 
-def seller_signature_data_uri() -> str | None:
-    return _legal_image_data_uri("signature.png")
+def seller_signature_data_uri(seller: Seller | None = None) -> str | None:
+    return _legal_image_data_uri(seller_media.SIGNATURE, seller)
 
 
-def seller_stamp_data_uri() -> str | None:
-    return _legal_image_data_uri("stamp.png")
+def seller_stamp_data_uri(seller: Seller | None = None) -> str | None:
+    return _legal_image_data_uri(seller_media.STAMP, seller)
 
 
 def _short_sign_name(full_name: str | None) -> str:
@@ -149,29 +161,27 @@ _INVOICE_DOC_TYPE_VALUES = {"invoice", "invoice_preliminary", "invoice_final"}
 _INVOICE_COUNTER_KEY = "INV"
 
 
-async def _next_doc_number(db: AsyncSession, doc_type: DocumentType) -> str:
-    """Сгенерировать номер документа.
+async def _next_doc_number(
+    db: AsyncSession, doc_type: DocumentType, seller_code: str = LEGACY_SELLER_CODE
+) -> str:
+    """Сгенерировать номер документа продавца.
 
     Счета (invoice/invoice_preliminary/invoice_final) — сквозной 4-значный номер
     вида "0145" (без года, без префикса), отдельный счётчик с prefix_key="INV".
     ТТН/УПД/доверенность — прежняя схема "TTN-2026-000001" по (префикс, год).
+
+    Продавцы (08.12.2026, Ирина: «для новой организации нумерация с нуля»):
+    у исторического продавца (SZTK) ключи прежние — его номера не сдвигаются;
+    у остальных ключ с префиксом кода ("{код}:INV", "{код}:TTN-2026") — счётчики
+    с нуля, формат номера тот же (см. seller_numbering).
 
     Атомарно через DocNumberCounter (INSERT ... ON CONFLICT DO UPDATE ... RETURNING) —
     как нумерация заказов/договоров. Прежний COUNT(*)+1 давал гонки: две одновременные
     доставки получали один номер → IntegrityError на flush внутри транзакции перехода.
     """
     if doc_type.value in _INVOICE_DOC_TYPE_VALUES:
-        stmt = (
-            pg_insert(DocNumberCounter)
-            .values(prefix_key=_INVOICE_COUNTER_KEY, last_seq=1)
-            .on_conflict_do_update(
-                index_elements=["prefix_key"],
-                set_={"last_seq": DocNumberCounter.last_seq + 1},
-            )
-            .returning(DocNumberCounter.last_seq)
-        )
-        seq: int = (await db.execute(stmt)).scalar_one()
-        return f"{seq:04d}"
+        seq: int = await _bump_doc_counter(db, seller_numbering.invoice_counter_key(seller_code))
+        return seller_numbering.format_invoice_number(seq)
 
     prefix = {
         "ttn": "TTN",
@@ -179,18 +189,31 @@ async def _next_doc_number(db: AsyncSession, doc_type: DocumentType) -> str:
         "poa": "POA",
     }[doc_type.value]
     year = datetime.now(timezone.utc).year
-    prefix_key = f"{prefix}-{year}"
+    seq2 = await _bump_doc_counter(
+        db, seller_numbering.doc_counter_key(seller_code, prefix, year)
+    )
+    return f"{prefix}-{year}-{seq2:06d}"
+
+
+async def _bump_doc_counter(db: AsyncSession, key: str) -> int:
     stmt = (
         pg_insert(DocNumberCounter)
-        .values(prefix_key=prefix_key, last_seq=1)
+        .values(prefix_key=key, last_seq=1)
         .on_conflict_do_update(
             index_elements=["prefix_key"],
             set_={"last_seq": DocNumberCounter.last_seq + 1},
         )
         .returning(DocNumberCounter.last_seq)
     )
-    seq2: int = (await db.execute(stmt)).scalar_one()
-    return f"{prefix}-{year}-{seq2:06d}"
+    return (await db.execute(stmt)).scalar_one()
+
+
+async def _seller_row(db: AsyncSession, seller_id: uuid.UUID) -> Seller:
+    """Продавец документа (из identity map, если уже загружен вместе с заявкой)."""
+    seller = await db.get(Seller, seller_id)
+    if seller is None:
+        raise NotFoundError("Продавец документа не найден")
+    return seller
 
 
 def document_display_name(
@@ -300,6 +323,7 @@ def _build_invoice_ctx(
     volume: float,
     total_amount: float,
     basis: str = "",
+    seller_row: Seller | None = None,
 ) -> dict:
     """Контекст для invoice.html — образец заказчика (Обр счета.xls)."""
     _seller_vat = (seller or {}).get("vat_rate")
@@ -313,14 +337,15 @@ def _build_invoice_ctx(
         "seller":          seller or {},
         "buyer":           buyer,
         "basis":           basis,
+        "validity_note":   INVOICE_VALIDITY_NOTE,
         "items":           items,
         "subtotal":        subtotal,      # пред-НДС
         "vat_rate":        vat_rate,
         "vat_amount":      vat_amount,
         "total":           total,         # с НДС = цена за литр × объём + НДС (CRM-27)
         "amount_in_words": amount_to_words_ru(total),
-        "seller_signature": seller_signature_data_uri(),
-        "seller_stamp":      seller_stamp_data_uri(),
+        "seller_signature": seller_signature_data_uri(seller_row),
+        "seller_stamp":      seller_stamp_data_uri(seller_row),
         "seller_sign_name":  _short_sign_name((seller or {}).get("director_name")),
         # Legacy переменные на случай если шаблон откатится:
         "fuel_name":        _fuel_name(order),
@@ -461,6 +486,8 @@ async def _fetch_buyer_snapshot(order: Order) -> dict:
                 "ogrn":    b.get("ogrn"),
                 "address": b.get("legal_address") or order.delivery_address,
                 "director_name": b.get("director_name"),
+                # Организация работает без договора (14.12.2026) — основание счёта другое
+                "no_contract": bool(b.get("no_contract")),
             }
     except Exception as exc:
         log.warning("auth_service buyer-snapshot failed for %s: %s", order.client_id, exc)
@@ -494,8 +521,25 @@ async def _fetch_driver_profile(driver_id: uuid.UUID | None) -> dict:
 
 # ── Основание счёта ───────────────────────────────────────────────────────────
 
-async def _invoice_basis(db: AsyncSession, order: Order, doc_type: DocumentType) -> str:
-    """«Основание» счёта: «Договор о поставке Нефтепродуктов № {N} от «дд.мм.гггг»».
+#: Название договора в «Основании» счёта — как в шапке самого договора
+#: (14.12.2026, Ирина: «почему в счетах «договор о поставке»??»).
+CONTRACT_BASIS_TITLE = "Договор поставки нефтепродуктов"
+
+#: Строка наверху счёта (14.12.2026, Ирина).
+INVOICE_VALIDITY_NOTE = "Счёт действителен в течение 3 рабочих дней с даты его выставления."
+
+
+async def _invoice_basis(
+    db: AsyncSession, order: Order, doc_type: DocumentType,
+    seller_id: uuid.UUID | None = None,
+    *,
+    buyer: dict | None = None,
+) -> str:
+    """«Основание» счёта: «Договор поставки нефтепродуктов № {N} от «дд.мм.гггг»».
+
+    Организация с галочкой «без договора» (14.12.2026, Ирина: «не все организации
+    работают по договору») — основанием служит сама заявка: ссылаться на договор,
+    которого нет, нельзя.
 
     Номер и дата договора — из активного договора клиента/организации (если есть).
     Источник даты для договора — дата его подписания (signed_at). Если активного
@@ -507,10 +551,16 @@ async def _invoice_basis(db: AsyncSession, order: Order, doc_type: DocumentType)
     """
     from app.services.contract_service import get_active_contract  # локальный импорт — без цикла
 
-    contract = await get_active_contract(db, order.client_id, order.organization_id)
+    if (buyer or {}).get("no_contract"):
+        order_dt = order.created_at or datetime.now(timezone.utc)
+        return f"Заявка № {order.order_number} от «{order_dt.strftime('%d.%m.%Y')}»"
+
+    contract = await get_active_contract(
+        db, order.client_id, order.organization_id, seller_id or order.seller_id
+    )
     if contract is not None and contract.signed_at:
         date_str = contract.signed_at.strftime("%d.%m.%Y")
-        return f"Договор о поставке Нефтепродуктов № {contract.contract_number} от «{date_str}»"
+        return f"{CONTRACT_BASIS_TITLE} № {contract.contract_number} от «{date_str}»"
 
     if doc_type == DocumentType.INVOICE_FINAL:
         result = await db.execute(
@@ -527,7 +577,7 @@ async def _invoice_basis(db: AsyncSession, order: Order, doc_type: DocumentType)
     else:
         basis_dt = order.created_at or datetime.now(timezone.utc)
     date_str = basis_dt.strftime("%d.%m.%Y")
-    return f"Договор о поставке Нефтепродуктов от «{date_str}»"
+    return f"{CONTRACT_BASIS_TITLE} от «{date_str}»"
 
 
 # ── Public API ────────────────────────────────────────────────────────────────
@@ -541,12 +591,13 @@ async def generate_ttn(
     """Сформировать ТТН по факту доставки (DELIVERED)."""
     volume = float(order.volume_delivered or order.volume_requested)
     amount = _order_amount(order)
-    seller = await get_seller_snapshot(db)
+    seller_row = await _seller_row(db, order.seller_id)
+    seller = await get_seller_snapshot(db, order.seller_id)
     buyer  = await _fetch_buyer_snapshot(order)
     existing = await _existing_document(db, order.id, DocumentType.TTN)
     if existing:
         return existing
-    doc_number = await _next_doc_number(db, DocumentType.TTN)
+    doc_number = await _next_doc_number(db, DocumentType.TTN, seller_row.code)
 
     now_str = datetime.now(timezone.utc).strftime("%d.%m.%Y")
     unit_price = round(amount / volume, 2) if volume else 0.0
@@ -578,6 +629,7 @@ async def generate_ttn(
 
     doc = Document(
         order_id=order.id,
+        seller_id=order.seller_id,
         doc_type=DocumentType.TTN,
         doc_number=doc_number,
         status=status,
@@ -606,13 +658,14 @@ async def generate_poa(
     """
     volume = float(order.volume_delivered or order.volume_requested)
     amount = _order_amount(order)
-    seller = await get_seller_snapshot(db)
+    seller_row = await _seller_row(db, order.seller_id)
+    seller = await get_seller_snapshot(db, order.seller_id)
     buyer  = await _fetch_buyer_snapshot(order)
     driver = await _fetch_driver_profile(order.driver_id)
     existing = await _existing_document(db, order.id, DocumentType.POA)
     if existing:
         return existing
-    doc_number = await _next_doc_number(db, DocumentType.POA)
+    doc_number = await _next_doc_number(db, DocumentType.POA, seller_row.code)
     now = datetime.now(timezone.utc)
     now_str = now.strftime("%d.%m.%Y")
     valid_until = (now + timedelta(days=15)).strftime("%d.%m.%Y")
@@ -659,6 +712,7 @@ async def generate_poa(
 
     doc = Document(
         order_id=order.id,
+        seller_id=order.seller_id,
         doc_type=DocumentType.POA,
         doc_number=doc_number,
         status=status,
@@ -683,12 +737,13 @@ async def generate_upd(
     """Сформировать УПД при закрытии заявки."""
     volume = float(order.volume_delivered or order.volume_requested)
     amount = _order_amount(order)
-    seller = await get_seller_snapshot(db)
+    seller_row = await _seller_row(db, order.seller_id)
+    seller = await get_seller_snapshot(db, order.seller_id)
     buyer  = await _fetch_buyer_snapshot(order)
     existing = await _existing_document(db, order.id, DocumentType.UPD)
     if existing:
         return existing
-    doc_number = await _next_doc_number(db, DocumentType.UPD)
+    doc_number = await _next_doc_number(db, DocumentType.UPD, seller_row.code)
     now_str = datetime.now(timezone.utc).strftime("%d.%m.%Y")
     ctx = _build_upd_ctx(
         doc_number=doc_number, issued_at=now_str,
@@ -707,6 +762,7 @@ async def generate_upd(
 
     doc = Document(
         order_id=order.id,
+        seller_id=order.seller_id,
         doc_type=DocumentType.UPD,
         doc_number=doc_number,
         status=status,
@@ -731,19 +787,21 @@ async def generate_invoice_preliminary(
     """Предварительный счёт — выпускается при создании prepaid-заявки."""
     volume = float(order.volume_requested)
     amount = _order_amount(order)
-    seller = await get_seller_snapshot(db)
+    seller_row = await _seller_row(db, order.seller_id)
+    seller = await get_seller_snapshot(db, order.seller_id)
     buyer  = await _fetch_buyer_snapshot(order)
     existing = await _existing_document(db, order.id, DocumentType.INVOICE_PRELIMINARY)
     if existing:
         return existing
-    doc_number = await _next_doc_number(db, DocumentType.INVOICE_PRELIMINARY)
+    doc_number = await _next_doc_number(db, DocumentType.INVOICE_PRELIMINARY, seller_row.code)
     now_str = datetime.now(timezone.utc).strftime("%d.%m.%Y")
-    basis = await _invoice_basis(db, order, DocumentType.INVOICE_PRELIMINARY)
+    basis = await _invoice_basis(db, order, DocumentType.INVOICE_PRELIMINARY, buyer=buyer)
     ctx = _build_invoice_ctx(
         doc_number=doc_number, issued_at=now_str,
         seller=seller, buyer=buyer, order=order,
         volume=volume, total_amount=amount,
         basis=basis,
+        seller_row=seller_row,
     )
 
     try:
@@ -757,6 +815,7 @@ async def generate_invoice_preliminary(
 
     doc = Document(
         order_id=order.id,
+        seller_id=order.seller_id,
         doc_type=DocumentType.INVOICE_PRELIMINARY,
         doc_number=doc_number,
         status=status,
@@ -781,19 +840,21 @@ async def generate_invoice_final(
     """Финальный счёт — выпускается при переходе в DELIVERED."""
     volume = float(order.volume_delivered or order.volume_requested)
     amount = _order_amount(order)
-    seller = await get_seller_snapshot(db)
+    seller_row = await _seller_row(db, order.seller_id)
+    seller = await get_seller_snapshot(db, order.seller_id)
     buyer  = await _fetch_buyer_snapshot(order)
     existing = await _existing_document(db, order.id, DocumentType.INVOICE_FINAL)
     if existing:
         return existing
-    doc_number = await _next_doc_number(db, DocumentType.INVOICE_FINAL)
+    doc_number = await _next_doc_number(db, DocumentType.INVOICE_FINAL, seller_row.code)
     now_str = datetime.now(timezone.utc).strftime("%d.%m.%Y")
-    basis = await _invoice_basis(db, order, DocumentType.INVOICE_FINAL)
+    basis = await _invoice_basis(db, order, DocumentType.INVOICE_FINAL, buyer=buyer)
     ctx = _build_invoice_ctx(
         doc_number=doc_number, issued_at=now_str,
         seller=seller, buyer=buyer, order=order,
         volume=volume, total_amount=amount,
         basis=basis,
+        seller_row=seller_row,
     )
 
     try:
@@ -807,6 +868,7 @@ async def generate_invoice_final(
 
     doc = Document(
         order_id=order.id,
+        seller_id=order.seller_id,
         doc_type=DocumentType.INVOICE_FINAL,
         doc_number=doc_number,
         status=status,
@@ -838,17 +900,19 @@ async def generate_invoice(
 
     volume = float(order.volume_delivered or order.volume_requested)
     amount = _order_amount(order)
-    seller = await get_seller_snapshot(db)
+    seller_row = await _seller_row(db, order.seller_id)
+    seller = await get_seller_snapshot(db, order.seller_id)
     buyer  = await _fetch_buyer_snapshot(order)
-    doc_number = await _next_doc_number(db, DocumentType.INVOICE)
+    doc_number = await _next_doc_number(db, DocumentType.INVOICE, seller_row.code)
     now = datetime.now(timezone.utc)
     now_str = now.strftime("%d.%m.%Y")
-    basis = await _invoice_basis(db, order, DocumentType.INVOICE)
+    basis = await _invoice_basis(db, order, DocumentType.INVOICE, buyer=buyer)
     ctx = _build_invoice_ctx(
         doc_number=doc_number, issued_at=now_str,
         seller=seller, buyer=buyer, order=order,
         volume=volume, total_amount=amount,
         basis=basis,
+        seller_row=seller_row,
     )
 
     try:
@@ -866,6 +930,7 @@ async def generate_invoice(
 
     doc = Document(
         order_id=order.id,
+        seller_id=order.seller_id,
         doc_type=DocumentType.INVOICE,
         doc_number=doc_number,
         status=status,
@@ -899,16 +964,20 @@ async def regenerate_invoice(
 
     volume = float(order.volume_delivered or order.volume_requested)
     amount = _order_amount(order)
-    seller = await get_seller_snapshot(db)
+    seller_row = await _seller_row(db, existing.seller_id)
+    seller = await get_seller_snapshot(db, existing.seller_id)
     buyer  = await _fetch_buyer_snapshot(order)
     issued_at = existing.issued_at or datetime.now(timezone.utc)
-    basis = await _invoice_basis(db, order, DocumentType.INVOICE)
+    basis = await _invoice_basis(
+        db, order, DocumentType.INVOICE, existing.seller_id, buyer=buyer
+    )
     ctx = _build_invoice_ctx(
         doc_number=existing.doc_number,
         issued_at=issued_at.strftime("%d.%m.%Y"),
         seller=seller, buyer=buyer, order=order,
         volume=volume, total_amount=amount,
         basis=basis,
+        seller_row=seller_row,
     )
 
     try:
@@ -935,6 +1004,43 @@ async def regenerate_invoice(
     return existing
 
 
+#: Документы об отгрузке: груз уже ушёл от прежней организации, аннулировать нельзя.
+_SHIPPING_DOC_TYPES = (DocumentType.TTN, DocumentType.UPD)
+
+
+async def annul_for_seller_change(db: AsyncSession, order: Order) -> bool:
+    """Аннулировать документы заявки при переносе на другую нашу организацию.
+
+    14.12.2026, Ирина: «надо чтобы текущие заявки можно было перенести на новую
+    организацию». Номер документа принадлежит нумерации своего продавца, поэтому
+    старый счёт не переделывается, а получает статус «Аннулирован» (номер занят,
+    PDF остаётся), новый выпускается со следующим номером новой организации.
+
+    Возвращает True, если среди аннулированных был счёт (его нужно выпустить
+    заново). ТТН/УПД → 422: отгрузка уже оформлена от прежней организации.
+    """
+    docs = (await db.execute(
+        select(Document).where(
+            Document.order_id == order.id,
+            Document.status != DocumentStatus.CANCELLED,
+        )
+    )).scalars().all()
+    shipped = [d.doc_number for d in docs if d.doc_type in _SHIPPING_DOC_TYPES]
+    if shipped:
+        raise ValidationError(
+            "Нельзя сменить организацию: отгрузка уже оформлена документами "
+            f"№ {', '.join(str(n) for n in shipped)}"
+        )
+    had_invoice = False
+    for doc in docs:
+        doc.status = DocumentStatus.CANCELLED
+        had_invoice = had_invoice or doc.doc_type.value in _INVOICE_DOC_TYPE_VALUES
+        log.info("audit action=document.annulled order_id=%s doc_number=%s seller_id=%s",
+                 order.id, doc.doc_number, doc.seller_id)
+    await db.flush()
+    return had_invoice
+
+
 async def build_export_ctx(db: AsyncSession, doc: Document, order: Order) -> dict:
     """Восстановить контекст документа из сохранённого снимка для выгрузки в xlsx/docx.
 
@@ -943,6 +1049,7 @@ async def build_export_ctx(db: AsyncSession, doc: Document, order: Order) -> dic
     адреса/топлива.
     """
     seller = doc.seller_snapshot or {}
+    seller_row = await db.get(Seller, doc.seller_id)
     buyer = doc.buyer_snapshot or {}
     volume = float(doc.volume or order.volume_delivered or order.volume_requested or 0)
     total = float(doc.total_amount or 0)
@@ -950,12 +1057,13 @@ async def build_export_ctx(db: AsyncSession, doc: Document, order: Order) -> dic
     dtype = doc.doc_type.value if hasattr(doc.doc_type, "value") else str(doc.doc_type)
 
     if dtype in ("invoice", "invoice_preliminary", "invoice_final"):
-        basis = await _invoice_basis(db, order, doc.doc_type)
+        basis = await _invoice_basis(db, order, doc.doc_type, doc.seller_id, buyer=buyer)
         return _build_invoice_ctx(
             doc_number=doc.doc_number, issued_at=issued_at,
             seller=seller, buyer=buyer, order=order,
             volume=volume, total_amount=total,
             basis=basis,
+            seller_row=seller_row,
         )
     if dtype == "upd":
         return _build_upd_ctx(
@@ -1042,6 +1150,8 @@ async def send_document_to_chat(
     обновляет статус документа на SENT. `actor_token` — JWT вызывающего
     (менеджера/админа или служебный токен) для авторизации в chat_service.
     """
+    if doc.status == DocumentStatus.CANCELLED:
+        raise ValidationError("Документ аннулирован — отправьте клиенту новый")
     if doc.status == DocumentStatus.DRAFT:
         raise ValidationError("PDF ещё не сгенерирован (статус DRAFT). Дождитесь генерации.")
 
@@ -1108,6 +1218,8 @@ async def send_document_by_email(db: AsyncSession, order: Order, doc: Document) 
     или user.email через auth_service) — без override снаружи, чтобы документы
     нельзя было отправить на произвольный адрес.
     """
+    if doc.status == DocumentStatus.CANCELLED:
+        raise ValidationError("Документ аннулирован — отправьте клиенту новый")
     if doc.status not in (DocumentStatus.READY, DocumentStatus.SENT):
         raise ValidationError("document not ready")
     if not doc.file_path:

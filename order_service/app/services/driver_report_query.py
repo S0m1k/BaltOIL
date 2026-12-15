@@ -65,6 +65,7 @@ async def list_driver_delivered_orders(
             order_kind=getattr(order.order_kind, "value", str(order.order_kind or "")),
             ttn_number=order.ttn_number,
             ttn_kind=order.ttn_kind,
+            seller_title=order.seller.title if order.seller else None,
             fuel_type=order.fuel_type,
             volume_delivered=(
                 float(order.volume_delivered) if order.volume_delivered is not None else None

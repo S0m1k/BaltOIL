@@ -22,6 +22,7 @@ class OrganizationResponse(BaseModel):
     swift: str | None
     contract_number: str | None
     billing_email: str | None
+    no_contract: bool = False
     okved: str | None
     okpo: str | None
     okato: str | None
@@ -60,6 +61,11 @@ class OrganizationFileResponse(BaseModel):
 class OrganizationCommentRequest(BaseModel):
     """Заметка сотрудников об организации; пустая строка = убрать."""
     comment: str | None = Field(None, max_length=2000)
+
+
+class OrganizationNoContractRequest(BaseModel):
+    """Галочка «Без договора» (14.12.2026)."""
+    no_contract: bool
 
 
 class OrganizationMemberResponse(BaseModel):

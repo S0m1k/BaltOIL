@@ -53,6 +53,7 @@ def _base_row(order, detail) -> dict:
         "order_id": order.id,
         "order_number": order.order_number,
         "ttn_number": order.ttn_number,
+        "seller_title": getattr(getattr(order, "seller", None), "title", None),
         "transport_type": detail.transport_type,
         "route": order.delivery_address or "",
         "status": getattr(order.status, "value", order.status),

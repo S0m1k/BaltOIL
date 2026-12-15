@@ -171,9 +171,11 @@ def _as_float(value) -> float:
 _COLUMNS = [
     "Дата создания", "Дата оплаты", "Заявка №", "Вид", "№ ТТН", "Клиент",
     "Вид платежа", "Тип оплаты", "Статус", "Метод", "Сумма, ₽",
-    "Примечание", "ID платежа",
+    # «Отгрузил» — 13.12.2026, Ирина: у каждой нашей организации свой ряд ТТН с
+    # нуля, без неё одинаковые номера двух организаций не различить.
+    "Примечание", "Отгрузил", "ID платежа",
 ]
-_COL_WIDTHS = [18, 18, 16, 8, 20, 34, 16, 20, 18, 20, 14, 40, 38]
+_COL_WIDTHS = [18, 18, 16, 8, 20, 34, 16, 20, 18, 20, 14, 40, 24, 38]
 _LAST_COL = get_column_letter(len(_COLUMNS))
 _AMOUNT_COL = _COLUMNS.index("Сумма, ₽") + 1
 
@@ -324,7 +326,8 @@ def finance_payments_xlsx(report: dict) -> bytes:
             _cell(ws, r, 10, _ru(PAYMENT_METHOD_RU, p.get("method")), fill=fill)
             _cell(ws, r, 11, round(_as_float(p.get("amount")), 2), fill=fill, fmt=_MONEY_FMT)
             _cell(ws, r, 12, p.get("notes") or "", fill=fill)
-            _cell(ws, r, 13, str(p.get("payment_id") or ""), fill=fill)
+            _cell(ws, r, 13, p.get("seller_title") or "—", fill=fill)
+            _cell(ws, r, 14, str(p.get("payment_id") or ""), fill=fill)
 
         r += 1
         _cell(ws, r, 1, f"Итого: {section_title}", fill=_SUMMARY_FILL, bold=True)
@@ -356,9 +359,9 @@ def finance_payments_xlsx(report: dict) -> bytes:
 
 _TRANSPORT_COLUMNS = [
     "Дата создания", "Раздел", "Заявка №", "№ ТТН", "Тип перевозки", "Маршрут",
-    "Статья", "Расход, ₽", "Приход, ₽", "Дата оплаты", "Статус",
+    "Статья", "Расход, ₽", "Приход, ₽", "Дата оплаты", "Статус", "Отгрузил",
 ]
-_TRANSPORT_COL_WIDTHS = [18, 14, 14, 20, 26, 46, 22, 14, 14, 16, 16]
+_TRANSPORT_COL_WIDTHS = [18, 14, 14, 20, 26, 46, 22, 14, 14, 16, 16, 24]
 _TRANSPORT_LAST_COL = get_column_letter(len(_TRANSPORT_COLUMNS))
 
 _TRANSPORT_TYPE_RU = {
@@ -427,6 +430,7 @@ def _transport_sheet(wb, rows: list[dict]) -> None:
         _cell(ws, r, 10, row.get("paid_at") or "—", fill=fill)
         _cell(ws, r, 11, _TRANSPORT_STATUS_RU.get(str(row.get("status") or ""),
                                                   str(row.get("status") or "—")), fill=fill)
+        _cell(ws, r, 12, row.get("seller_title") or "—", fill=fill)
 
     r += 1
     _cell(ws, r, 1, f"Итого перевозок: {len(rows)}", fill=_SUMMARY_FILL, bold=True)

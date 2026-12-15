@@ -88,23 +88,27 @@ def normalize_rows(rows) -> list[dict]:
     """Привести список цен (ORM-объекты или dict) к единому виду.
 
     Возвращает [{fuel_type: UPPER, price_per_liter: Decimal|None, is_hidden: bool}].
+
+    09.12.2026, Ирина: глазик в тарифах убран, скрываем только в справочнике
+    топлива (fuel_types.is_active — его проверяет fuel_type_service.validate_active
+    при создании/правке заявки). Колонка tariff_fuel_prices.is_hidden осталась в
+    БД, но ИГНОРИРУЕТСЯ: is_hidden всегда False, иначе «забытый» старый глазик
+    молча прятал бы цену и заявка уходила бы без расчёта суммы.
     """
     out: list[dict] = []
     for row in rows or []:
         if isinstance(row, dict):
             fuel = row.get("fuel_type")
             price = row.get("price_per_liter")
-            hidden = bool(row.get("is_hidden", False))
         else:
             fuel = getattr(row, "fuel_type", None)
             price = getattr(row, "price_per_liter", None)
-            hidden = bool(getattr(row, "is_hidden", False))
         if not fuel:
             continue
         out.append({
             "fuel_type": str(fuel).upper(),
             "price_per_liter": None if price is None else _dec(price),
-            "is_hidden": hidden,
+            "is_hidden": False,  # см. docstring: флаг строки тарифа игнорируется
         })
     return out
 

@@ -142,7 +142,9 @@ async def download_document(
 
     if doc.order_id != order_id:
         raise ForbiddenError("Документ не принадлежит этой заявке")
-    if doc.status != DocumentStatus.READY or not doc.file_path:
+    # SENT тоже: счёт юрлицу ≤3000 л уходит в чат сразу при создании заявки, и кнопка
+    # «PDF» в карточке отвечала «ещё не готов» (найдено 15.12.2026)
+    if doc.status not in (DocumentStatus.READY, DocumentStatus.SENT) or not doc.file_path:
         raise NotFoundError("PDF ещё не готов")
 
     full_path = resolve_media_path(MEDIA_ROOT, doc.file_path)

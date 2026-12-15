@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_db
 from app.models.order import OrderStatus, OrderKind
 from app.core.dependencies import CurrentUser
-from app.core.status_machine import ROLE_CLIENT
+from app.core.status_machine import ROLE_ADMIN, ROLE_CLIENT
 from app.schemas.order import (
     OrderCreateRequest, OrderUpdateRequest, OrderStatusTransitionRequest,
     RescheduleRequest, OrderResponse, OrderListResponse,
@@ -19,21 +19,27 @@ router = APIRouter(prefix="/orders", tags=["orders"])
 
 
 def _hide_internal(order, actor, model):
-    """CRM-41: комментарий менеджера — внутренний (сотрудники и водитель).
+    """Внутренние комментарии заявки — только тем, кому положено.
 
-    Единственное место, где ответ заявки «обрезается» под роль: клиенту поле
-    отдаётся как None. Исходный объект не трогаем — иначе SQLAlchemy запишет
-    очистку комментария в БД при ближайшем commit.
+    * manager_comment (CRM-41) — сотрудники и водитель, клиенту None;
+    * accounting_comment (14.12.2026, Ирина: «его должны видеть только админы») —
+      None всем, кроме администратора.
+
+    Единственное место, где ответ заявки «обрезается» под роль. Исходный объект не
+    трогаем — иначе SQLAlchemy запишет очистку комментария в БД при ближайшем commit.
 
     `model_copy` обязателен: `model_validate` на уже готовом экземпляре модели
     возвращает ЕГО ЖЕ (pydantic v2, revalidate_instances="never"), и правка
     поля ушла бы в исходный объект.
     """
-    if actor.role != ROLE_CLIENT:
+    if actor.role == ROLE_ADMIN:
         return order
     if isinstance(order, list):
         return [_hide_internal(o, actor, model) for o in order]
-    return model.model_validate(order).model_copy(update={"manager_comment": None})
+    hidden = {"accounting_comment": None}
+    if actor.role == ROLE_CLIENT:
+        hidden["manager_comment"] = None
+    return model.model_validate(order).model_copy(update=hidden)
 
 
 @router.get("", response_model=list[OrderListResponse])

@@ -23,6 +23,7 @@ from app.core.dependencies import CurrentUser, require_roles
 from app.core.media import content_disposition_attachment, resolve_media_path
 from app.core.exceptions import ForbiddenError, NotFoundError, ValidationError
 from app.models.contract import ContractStatus
+from app.schemas.seller import SellerBrief
 from app.services import contract_service
 from app.services import document_export
 from app.config import settings
@@ -52,6 +53,8 @@ MEDIA_ROOT = Path(os.environ.get("MEDIA_ROOT", "/app/media"))
 class ContractResponse(BaseModel):
     id: uuid.UUID
     client_id: uuid.UUID
+    seller_id: uuid.UUID
+    seller: SellerBrief | None = None
     contract_number: str
     status: ContractStatus
     signed_at: date | None
@@ -75,6 +78,8 @@ class RegenerateContractRequest(BaseModel):
 
 class ContractRegistryRow(BaseModel):
     id: uuid.UUID
+    seller_id: uuid.UUID
+    seller_title: str | None = None
     contract_number: str
     organization_id: uuid.UUID | None
     organization_name: str | None
@@ -95,12 +100,17 @@ async def create_contract(
     payload: CreateContractRequest | None = None,
     db: AsyncSession = Depends(get_db),
     organization_id: uuid.UUID | None = Query(None, description="Организация (юрлицо) договора"),
+    seller_id: uuid.UUID | None = Query(
+        None, description="Продавец (наша организация); без него — продавец по умолчанию"
+    ),
 ):
-    """Сформировать договор для клиента/организации (идемпотентно — вернёт активный)."""
+    """Сформировать договор для клиента/организации (идемпотентно — вернёт активный
+    договор с ЭТИМ продавцом). Нумерация и реквизиты — выбранного продавца."""
     contract = await contract_service.create_contract(
         db, client_id, actor, organization_id,
         contract_number=((payload.contract_number or "").strip() or None) if payload else None,
         signed_at=payload.signed_at if payload else None,
+        seller_id=seller_id,
     )
     await db.commit()
     await db.refresh(contract)
@@ -172,6 +182,8 @@ async def list_contracts_registry(
         rows.append(
             ContractRegistryRow(
                 id=c.id,
+                seller_id=c.seller_id,
+                seller_title=c.seller.title if c.seller else None,
                 contract_number=c.contract_number,
                 organization_id=c.organization_id,
                 organization_name=names.get(key),
@@ -270,6 +282,10 @@ async def get_org_contract(
     org_id: uuid.UUID,
     actor: CurrentUser,
     db: AsyncSession = Depends(get_db),
+    seller_id: uuid.UUID | None = Query(
+        None, description="Продавец (только staff). Без него — договор с продавцом по "
+        "умолчанию, а если такого нет, но есть с другим продавцом — он"
+    ),
 ):
     """Договор организации (находит активный, иначе формирует). Доступ: staff —
     всегда; клиент — только участник организации."""
@@ -284,7 +300,15 @@ async def get_org_contract(
     if not is_staff and str(actor.id) not in member_ids:
         raise ForbiddenError("Договор доступен только сотрудникам организации")
 
-    contract = await contract_service.get_active_contract_by_org(db, org_id)
+    if not is_staff:
+        seller_id = None  # клиент продавца не выбирает
+    if seller_id is not None:
+        contract = await contract_service.get_active_contract_by_org(db, org_id, seller_id)
+    else:
+        contract = (
+            await contract_service.get_active_contract_by_org(db, org_id)
+            or await contract_service.get_active_contract_by_org(db, org_id, any_seller=True)
+        )
     if contract is None:
         # «Ничейная» организация (заведена staff-ом без клиента, правки 2026-07-22):
         # участников нет — договор оформляем на сотрудника, который его формирует
@@ -296,11 +320,43 @@ async def get_org_contract(
                 raise HTTPException(status_code=422, detail="У организации нет активных участников")
             owner_id = str(actor.id)
         contract = await contract_service.create_contract(
-            db, uuid.UUID(owner_id), actor, org_id
+            db, uuid.UUID(owner_id), actor, org_id, seller_id=seller_id
         )
         await db.commit()
         await db.refresh(contract)
     return contract
+
+
+def requisites_response(party: dict) -> Response:
+    """Карточка реквизитов (Word) — общая для организаций клиентов и наших."""
+    name = (party.get("short_name") or party.get("name") or "организации").strip()
+    return Response(
+        content=document_export.requisites_docx(party),
+        media_type=document_export.DOCX_MIME,
+        headers={
+            "Content-Disposition": content_disposition_attachment(f"Реквизиты {name}.docx"),
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@router.get("/organizations/{org_id}/requisites")
+async def download_org_requisites(org_id: uuid.UUID, actor: CurrentUser):
+    """Реквизиты организации файлом Word (14.12.2026). Staff — любой, клиент — своей."""
+    try:
+        target = await _fetch_contract_target(org_id)
+    except Exception as exc:
+        log.error("contract-target lookup failed for org %s: %s", org_id, exc)
+        raise HTTPException(status_code=503, detail="Сервис организаций недоступен")
+    is_staff = actor.role in ("manager", "admin")
+    if not is_staff and str(actor.id) not in set(target.get("member_ids") or []):
+        raise ForbiddenError("Реквизиты доступны только сотрудникам организации")
+    # «Ничейная» организация: auth пропускает проверку членства для staff
+    owner_id = uuid.UUID(target["owner_client_id"]) if target.get("owner_client_id") else actor.id
+    party = await contract_service._fetch_buyer_legal_profile(
+        owner_id, org_id, missing_message="У организации не заполнены реквизиты",
+    )
+    return requisites_response(party)
 
 
 async def _resolve_contract_recipient(contract) -> str | None:

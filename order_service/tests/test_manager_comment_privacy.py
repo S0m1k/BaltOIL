@@ -1,5 +1,7 @@
 """CRM-41: комментарий менеджера — внутренний, клиенту не отдаётся.
 
+14.12.2026, Ирина: комментарий для бухгалтерии «должны видеть только админы».
+
 Проверяем единственное место обрезки ответа под роль — `_hide_internal`
 роутера заявок. БД и сервисы не нужны.
 
@@ -70,7 +72,17 @@ def test_client_still_sees_own_comment():
 @pytest.mark.parametrize("role", ["admin", "manager", "driver"])
 def test_staff_and_driver_see_manager_comment(role):
     order = _order()
-    assert _hide_internal(order, _actor(role), OrderListResponse) is order
+    seen = _hide_internal(order, _actor(role), OrderListResponse)
+    assert seen.manager_comment == "клиент должен 20 000 — не отгружать сверх"
+
+
+@pytest.mark.parametrize("role, expected", [
+    ("admin", "ждём закрывающие"), ("manager", None), ("driver", None), ("client", None),
+])
+def test_accounting_comment_is_for_admin_only(role, expected):
+    order = _order(accounting_comment="ждём закрывающие")
+    assert _hide_internal(order, _actor(role), OrderListResponse).accounting_comment == expected
+    assert order.accounting_comment == "ждём закрывающие"  # исходный объект не тронут
 
 
 def test_list_is_filtered_element_by_element():

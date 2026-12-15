@@ -22,7 +22,7 @@ sys.path.insert(0, "/app")
 from app.config import get_settings
 from app.models import Order, OrderStatus, OrderKind, PaymentType, OrderStatusLog, OrderKindCounter
 from app.models import Payment, PaymentStatus, PaymentMethod, PaymentKind
-from app.models import LegalEntity
+from app.models import LegalEntity, Seller
 
 settings = get_settings()
 
@@ -185,8 +185,19 @@ async def main():
         await session.execute(text("DELETE FROM legal_entities"))
         await session.commit()
 
+        # Продавец по умолчанию (в проде его создаёт миграция 0038)
+        seller = (await session.execute(
+            text("SELECT id FROM sellers WHERE is_default")
+        )).scalar_one_or_none()
+        if seller is None:
+            seller_obj = Seller(code="SZTK", title="ООО СЗТК", is_default=True)
+            session.add(seller_obj)
+            await session.flush()
+            seller = seller_obj.id
+
         # Реквизиты юридического лица (тестовые)
         session.add(LegalEntity(
+            seller_id=seller,
             name='ООО "Северо-Западная Топливная Компания"',
             short_name="ООО СЗТК",
             inn="7811123456",
@@ -211,6 +222,7 @@ async def main():
 
         # Orders
         for o in ORDERS:
+            o.setdefault("seller_id", seller)
             o.setdefault("driver_id", None)
             o.setdefault("volume_delivered", None)
             o.setdefault("desired_date", None)

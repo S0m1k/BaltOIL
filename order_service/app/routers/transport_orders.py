@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import CurrentUser
 from app.database import get_db
+from app.routers.orders import _hide_internal
 from app.schemas.order import OrderResponse
 from app.schemas.transport import (
     TransportDeliverRequest, TransportDetailResponse,
@@ -30,7 +31,8 @@ async def create_transport_order(
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     """Создать заявку на перевозку (только менеджер и администратор)."""
-    return await transport_service.create_transport_order(db, data, current_user)
+    order = await transport_service.create_transport_order(db, data, current_user)
+    return _hide_internal(order, current_user, OrderResponse)
 
 
 @router.get("/{order_id}", response_model=TransportDetailResponse)
@@ -52,7 +54,8 @@ async def update_transport_order(
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     """Правка любого поля отправленной заявки (менеджер и администратор)."""
-    return await transport_service.update_transport_order(db, order_id, data, current_user)
+    order = await transport_service.update_transport_order(db, order_id, data, current_user)
+    return _hide_internal(order, current_user, OrderResponse)
 
 
 @router.post("/{order_id}/deliver", response_model=OrderResponse)
@@ -63,4 +66,5 @@ async def deliver_transport_order(
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     """Водитель отмечает перевозку доставленной, подтвердив маршрут и дату."""
-    return await transport_service.deliver_transport_order(db, order_id, data, current_user)
+    order = await transport_service.deliver_transport_order(db, order_id, data, current_user)
+    return _hide_internal(order, current_user, OrderResponse)

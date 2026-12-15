@@ -118,6 +118,10 @@ def invoice_xlsx(ctx: dict) -> bytes:
     ws.merge_cells("A1:F1")
     t = ws["A1"]; t.value = f'Счёт на оплату № {ctx.get("doc_number","")} от {ctx.get("issued_at","")}'
     t.font = _TITLE_FONT; t.alignment = _LEFT
+    if ctx.get("validity_note"):
+        ws.merge_cells("A2:F2")
+        ws["A2"].value = ctx["validity_note"]
+        ws["A2"].font = _LABEL_FONT
     row = _party_block(ws, 3, ctx.get("seller"), ctx.get("buyer"), ctx.get("basis"))
     row += 1
     _hrow(ws, row, ["№", "Товары (работы, услуги)", "Кол-во", "Ед.", "Цена", "Сумма"],
@@ -529,6 +533,49 @@ def contract_docx(ctx: dict) -> bytes:
         ["", buyer_title, "", f'______________  /{ctx.get("buyer_sign_name","")}/', "м.п."],
     )
     buf = io.BytesIO(); d.save(buf); return buf.getvalue()
+
+
+# ── DOCX: карточка реквизитов ─────────────────────────────────────────────────
+
+#: Строки карточки: подпись → ключ реквизитов. Пустые строки в файл не попадают.
+_REQUISITE_ROWS = (
+    ("Наименование", "name"),
+    ("ИНН", "inn"),
+    ("КПП", "kpp"),
+    ("ОГРН", "ogrn"),
+    ("ОКПО", "okpo"),
+    ("Юридический адрес", "legal_address"),
+    ("Фактический адрес", "actual_address"),
+    ("Банк", "bank_name"),
+    ("БИК", "bik"),
+    ("Расчётный счёт", "checking_account"),
+    ("Корр. счёт", "correspondent_account"),
+    ("Руководитель", "director_name"),
+    ("Телефон", "phone"),
+    ("E-mail", "email"),
+)
+
+
+def requisites_docx(party: dict) -> bytes:
+    """Реквизиты организации файлом Word (14.12.2026, Ирина: «скачать реквизиты файлом»)."""
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.shared import Mm
+    d = _docx_doc()
+    _contract_paragraph(d, "Реквизиты организации", size=14, bold=True,
+                        align=WD_ALIGN_PARAGRAPH.CENTER, space_after=10)
+    rows = [(label, str(_g(party, key))) for label, key in _REQUISITE_ROWS if _g(party, key)]
+    table = d.add_table(rows=len(rows), cols=2)
+    table.style = "Table Grid"
+    table.autofit = False
+    for row, (label, value) in zip(table.rows, rows):
+        for cell, text, width, bold in (
+            (row.cells[0], label, Mm(50), True), (row.cells[1], value, Mm(115), False),
+        ):
+            cell.width = width
+            _force_font(cell.paragraphs[0].add_run(text), 11, bold)
+    buf = io.BytesIO()
+    d.save(buf)
+    return buf.getvalue()
 
 
 # ── Диспетчер ─────────────────────────────────────────────────────────────────

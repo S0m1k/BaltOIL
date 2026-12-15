@@ -165,14 +165,12 @@ async def list_user_organizations(db: AsyncSession, user_id: uuid.UUID) -> list[
 async def list_all_organizations(
     db: AsyncSession,
     search: str | None = None,
-    include_archived: bool = False,
+    archived: bool = False,
     offset: int = 0,
     limit: int = 200,
 ) -> list[Organization]:
-    """Все организации (для admin/manager) — список + поиск по названию/ИНН."""
-    conds = []
-    if not include_archived:
-        conds.append(Organization.is_archived == False)  # noqa: E712
+    """Организации для admin/manager: рабочие или (archived=True) архив + поиск."""
+    conds = [Organization.is_archived.is_(archived)]
     if search:
         like = f"%{search.strip()}%"
         conds.append(or_(
@@ -225,11 +223,36 @@ async def set_manager_comment(
     return org
 
 
+async def set_no_contract(
+    db: AsyncSession, org_id: uuid.UUID, actor: User, no_contract: bool
+) -> Organization:
+    """Галочка «Без договора» (14.12.2026, Ирина). Только staff: клиент сам себе её не ставит."""
+    if actor.role not in _STAFF_ROLES:
+        raise ForbiddenError("Работу без договора отмечает только сотрудник")
+    org = await _get_org_or_404(db, org_id)
+    org.no_contract = no_contract
+    await db.commit()
+    await db.refresh(org)
+    return org
+
+
 async def archive_organization(db: AsyncSession, org_id: uuid.UUID, actor: User) -> None:
     org = await _require_org_admin(db, org_id, actor)
     org.is_archived = True
     org.archived_at = datetime.now(timezone.utc)
     await db.commit()
+
+
+async def restore_organization(db: AsyncSession, org_id: uuid.UUID, actor: User) -> Organization:
+    """Вернуть организацию из архива. Только staff: клиент архива не видит."""
+    if actor.role not in _STAFF_ROLES:
+        raise ForbiddenError("Вернуть организацию из архива может только сотрудник")
+    org = await _get_org_or_404(db, org_id)
+    org.is_archived = False
+    org.archived_at = None
+    await db.commit()
+    await db.refresh(org)
+    return org
 
 
 # ─────────────────────────────────────────────────────────────────────────────

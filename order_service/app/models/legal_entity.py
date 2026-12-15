@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime
-from sqlalchemy import String, Text, DateTime, Boolean, Integer, func
+from sqlalchemy import String, Text, DateTime, Boolean, Integer, ForeignKey, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 from app.database import Base
@@ -17,6 +17,12 @@ class LegalEntity(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+
+    # Чьи это реквизиты (наша организация-продавец). Версии одного продавца
+    # образуют свою цепочку: активная = effective_to IS NULL в рамках seller_id.
+    seller_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("sellers.id"), nullable=False, index=True
     )
 
     # Юридическое лицо

@@ -205,6 +205,7 @@ class TransportFinanceRow(BaseModel):
     order_id: uuid.UUID
     order_number: str
     ttn_number: str | None = None
+    seller_title: str | None = None  # кто отгружал, 13.12.2026
     transport_type: str
     route: str
     status: str
