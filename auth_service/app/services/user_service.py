@@ -2,7 +2,7 @@ import secrets
 import uuid
 from datetime import datetime, timezone
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, and_
+from sqlalchemy import delete, select, and_
 from sqlalchemy.orm import selectinload, joinedload
 
 from app.config import get_settings
@@ -18,7 +18,7 @@ from app.schemas.user import (
 from app.schemas.client_profile import UpdateClientProfileRequest
 from app.services.audit_service import log_action
 from app.services.dadata_service import lookup_by_inn, lookup_by_bik
-from app.services import organization_service
+from app.services import login_throttle, organization_service
 from app.core.token_revocation import revoke_user_tokens
 
 
@@ -671,6 +671,92 @@ async def archive_user(
     return user
 
 
+# Без похожих символов (0/o, 1/l/i): пароль диктуют по телефону.
+_TEMP_PASSWORD_LETTERS = "abcdefghjkmnpqrstuvwxyz"
+_TEMP_PASSWORD_DIGITS = "23456789"
+
+
+def generate_temporary_password() -> str:
+    """Временный пароль вида «hkwm-7342-pdtz»: буквы и цифры, удобно продиктовать."""
+    def group(alphabet: str) -> str:
+        return "".join(secrets.choice(alphabet) for _ in range(4))
+    return "-".join((
+        group(_TEMP_PASSWORD_LETTERS), group(_TEMP_PASSWORD_DIGITS), group(_TEMP_PASSWORD_LETTERS),
+    ))
+
+
+async def reset_password_by_admin(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    *,
+    actor: User,
+    ip_address: str | None = None,
+) -> tuple[User, str]:
+    """Админ выдаёт пользователю временный пароль (15.12.2026).
+
+    Узнать прежний пароль нельзя (хранится хеш), а SMS-сброс у части номеров не
+    доходит. Пароль возвращается один раз и нигде не сохраняется, в том числе в
+    журнале. Все прежние входы завершаются, блокировка за неудачные попытки снята.
+    """
+    if actor.role != UserRole.ADMIN:
+        raise ForbiddenError("Сбрасывать пароль может только администратор")
+    user = await get_user_by_id(db, user_id)
+    if user.role == UserRole.ADMIN:
+        raise ForbiddenError("Пароль администратора так сбросить нельзя")
+    if user.is_archived or not user.is_active:
+        raise ForbiddenError("Пользователь отключён — сначала активируйте его")
+    if not user.phone and not user.email:
+        raise ForbiddenError("У пользователя нет ни телефона, ни email — входить будет не по чему")
+
+    password = generate_temporary_password()
+    user.hashed_password = hash_password(password)
+    user.password_set = True
+    await _forget_all_sessions(db, user.id)
+    for identifier in (user.phone, user.email):
+        if identifier:
+            await login_throttle.reset(login_throttle.key_for(identifier))
+
+    await log_action(
+        db,
+        action="user.password_reset_by_admin",
+        actor_id=actor.id,
+        entity_type="user",
+        entity_id=user.id,
+        ip_address=ip_address,
+    )
+    return user, password
+
+
+async def _forget_all_sessions(db: AsyncSession, user_id: uuid.UUID) -> None:
+    """Завершить прежние входы, не задев будущий вход по временному паролю.
+
+    Refresh-токены именно удаляем: отозванный, но найденный в базе токен со второго
+    устройства попал бы в ветку «кража» (auth_service.refresh_tokens) и выбил бы
+    клиента из только что открытой сессии — для него «новый пароль не работает».
+    """
+    from app.models.refresh_token import RefreshToken
+    await db.execute(delete(RefreshToken).where(RefreshToken.user_id == user_id))
+    await revoke_user_tokens(str(user_id))
+
+
+async def _revoke_all_sessions(db: AsyncSession, user_id: uuid.UUID) -> None:
+    """Отозвать refresh- и access-токены: вход заново на всех устройствах."""
+    from app.models.refresh_token import RefreshToken
+    result = await db.execute(
+        select(RefreshToken).where(
+            RefreshToken.user_id == user_id,
+            RefreshToken.is_revoked == False,  # noqa: E712
+        )
+    )
+    now = datetime.now(timezone.utc)
+    for token in result.scalars().all():
+        token.is_revoked = True
+        # rotated_to_id не трогаем — смена пароля это не ротация, повтор такого
+        # токена обязан уходить в ветку «кража».
+        token.revoked_at = now
+    await revoke_user_tokens(str(user_id))
+
+
 async def change_password(
     db: AsyncSession,
     *,
@@ -685,22 +771,7 @@ async def change_password(
 
     actor.hashed_password = hash_password(new_password)
 
-    # Revoke all refresh tokens to force re-login on all devices
-    from app.models.refresh_token import RefreshToken
-    result = await db.execute(
-        select(RefreshToken).where(
-            RefreshToken.user_id == actor.id,
-            RefreshToken.is_revoked == False,  # noqa: E712
-        )
-    )
-    now = datetime.now(timezone.utc)
-    for token in result.scalars().all():
-        token.is_revoked = True
-        # rotated_to_id не трогаем — смена пароля это не ротация, повтор такого
-        # токена обязан уходить в ветку «кража».
-        token.revoked_at = now
-
-    await revoke_user_tokens(str(actor.id))
+    await _revoke_all_sessions(db, actor.id)
 
     await log_action(
         db,

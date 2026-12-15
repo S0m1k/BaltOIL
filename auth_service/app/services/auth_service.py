@@ -35,7 +35,7 @@ async def login(
     отличить «нет такого аккаунта» от «неверный пароль» (защита от перебора).
     """
     ident = (identifier or "").strip()
-    throttle_key = ident.lower()
+    throttle_key = login_throttle.key_for(ident)
     GENERIC_ERR = "Неверный логин или пароль"
 
     # Per-identifier backoff check — same generic error whether blocked or wrong creds

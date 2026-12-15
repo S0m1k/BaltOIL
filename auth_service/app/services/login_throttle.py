@@ -22,9 +22,23 @@ from typing import Optional
 import redis.asyncio as aioredis
 
 from app.config import get_settings
+from app.core.phone import normalize_phone
 
 _BACKOFF: list[tuple[int, int]] = [(5, 60), (10, 300), (20, 1800), (30, 7200)]
 _FAIL_TTL = 3600  # reset fail counter after 1 h of no attempts
+
+
+def key_for(identifier: str | None) -> str:
+    """Один ключ на аккаунт, как бы ни набрали номер (+7…, 8…, с пробелами).
+
+    15.12.2026: иначе сброс пароля админом не снял бы блокировку, накопленную на
+    другой записи того же номера, а перебор обходил бы счётчик сменой формата.
+    """
+    ident = (identifier or "").strip().lower()
+    if "@" in ident:
+        return ident
+    phone = normalize_phone(ident)
+    return phone if len(phone) == 10 else ident
 
 
 def _fail_key(email: str) -> str:

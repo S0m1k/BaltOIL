@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime, date
 from io import BytesIO
 from typing import Annotated
-from fastapi import APIRouter, Depends, Request, Query, HTTPException
+from fastapi import APIRouter, Depends, Request, Response, Query, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,7 +16,7 @@ from app.models.audit_log import AuditLog
 from app.core.dependencies import CurrentUser, require_roles, get_request_meta
 from app.core.rate_limit import limiter
 from app.schemas.auth import ChangePasswordRequest
-from app.schemas.user import UserResponse, UserShortResponse, UserDirectoryEntry, CreateUserRequest, UpdateUserRequest, ClientExportRequest
+from app.schemas.user import PasswordResetByAdminResponse, UserResponse, UserShortResponse, UserDirectoryEntry, CreateUserRequest, UpdateUserRequest, ClientExportRequest
 from app.schemas.client_profile import ClientProfileResponse, UpdateClientProfileRequest, UpdateClientTariffRequest
 from app.services import user_service
 from app.services.audit_service import log_action
@@ -174,6 +174,29 @@ async def archive_user(
     meta = get_request_meta(request)
     await user_service.archive_user(
         db, user_id, actor=current_user, ip_address=meta["ip_address"]
+    )
+
+
+@router.post("/{user_id}/reset-password", response_model=PasswordResetByAdminResponse)
+@limiter.limit("10/minute")
+async def reset_user_password(
+    user_id: uuid.UUID,
+    _: AdminOnly,
+    current_user: CurrentUser,
+    request: Request,
+    response: Response,
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    """Временный пароль пользователю (admin). Пароль отдаётся только в этом ответе."""
+    meta = get_request_meta(request)
+    user, password = await user_service.reset_password_by_admin(
+        db, user_id, actor=current_user, ip_address=meta["ip_address"]
+    )
+    # Пароль показываем только после успешной записи в базу
+    await db.commit()
+    response.headers["Cache-Control"] = "no-store"
+    return PasswordResetByAdminResponse(
+        login=user.phone or user.email, temporary_password=password
     )
 
 

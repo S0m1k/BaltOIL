@@ -3472,7 +3472,7 @@ function ymGoal(n){try{if(window.ym)ym(85287763,'reachGoal',n);}catch(e){}}
     <div class="modal-title" id="modal-title"></div>
     <div id="modal-body"></div>
     <div class="modal-actions">
-      <button class="btn btn-sm btn-ghost" onclick="closeModal()">Отмена</button>
+      <button class="btn btn-sm btn-ghost" id="modal-cancel" onclick="closeModal()">Отмена</button>
       <button class="btn btn-sm btn-warn" id="modal-confirm" onclick="confirmModal()">Подтвердить</button>
     </div>
   </div>
@@ -9009,6 +9009,8 @@ function openModal(title, bodyHTML, onConfirm) {
   document.getElementById('modal-title').textContent = title;
   document.getElementById('modal-body').innerHTML = bodyHTML;
   modalCallback = onConfirm;
+  // В справочном окне (без подтверждения) отменять нечего
+  document.getElementById('modal-cancel').textContent = onConfirm ? 'Отмена' : 'Закрыть';
   const confirmBtn = document.getElementById('modal-confirm');
   if (confirmBtn) {
     confirmBtn.style.display = onConfirm ? '' : 'none';
@@ -9024,6 +9026,8 @@ function openModal(title, bodyHTML, onConfirm) {
 }
 function closeModal() {
   document.getElementById('modal-overlay').classList.remove('open');
+  document.getElementById('tmp-password')?.remove();  // временный пароль не оставляем на странице
+  document.getElementById('tmp-password-copy')?.remove();
   modalCallback = null;
 }
 function confirmModal() {
@@ -10775,8 +10779,9 @@ function renderUsersTable(users) {
       : '<span class="user-status-dot dot-inactive"></span>';
     const roleChip = `<span class="role-chip role-${u.role}" style="font-size:10px">${ROLE_LABELS[u.role] || u.role}</span>`;
     const actions = isAdmin ? `
-      <div style="display:flex;gap:6px">
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
         <button class="btn btn-sm btn-ghost" onclick="promptDriverPassport('${u.id}')" title="Паспортные данные">Паспорт</button>
+        ${canResetPassword(currentUser, u) ? `<button class="btn btn-sm btn-ghost" onclick="promptResetPassword('${u.id}')" title="Выдать временный пароль">Сбросить пароль</button>` : ''}
         ${u.is_active
           ? `<button class="btn btn-sm btn-danger" onclick="setUserActive('${u.id}',false)">Деактив.</button>`
           : `<button class="btn btn-sm btn-success" onclick="setUserActive('${u.id}',true)">Активировать</button>
@@ -10803,6 +10808,46 @@ async function setUserActive(userId, active) {
     toast(active ? 'Пользователь активирован' : 'Пользователь деактивирован');
     loadUsers();
   } catch (e) { toast(e.message, 'error'); }
+}
+
+// Сброс пароля админом (15.12.2026): прежний пароль узнать нельзя, SMS доходят не всегда.
+// @pure:reset-password
+function canResetPassword(me, user) {
+  return me?.role === 'admin' && !!user && user.role !== 'admin' && !!user.is_active
+    && !!(user.phone || user.email);
+}
+// @end:reset-password
+
+function promptResetPassword(userId) {
+  const u = _allUsers.find(x => x.id === userId);
+  if (!u) return;
+  openModal('Сбросить пароль', `
+    <div style="font-size:13px;line-height:1.5">Пользователь: <strong>${escHtml(u.full_name || u.phone || u.email)}</strong> (${escHtml(ROLE_LABELS[u.role] || u.role)}).<br>
+    Прежний пароль перестанет действовать, на всех устройствах придётся войти заново.</div>`,
+    async () => {
+      modalCallback = null;  // второе нажатие выдало бы ещё один пароль, а первый погас бы
+      const btn = document.getElementById('modal-confirm');
+      btn.disabled = true;
+      try {
+        showTemporaryPassword(u, await authPost(`/users/${userId}/reset-password`, {}));
+      } catch (e) {
+        closeModal();
+        toast(e.message, 'error');
+      } finally { btn.disabled = false; }
+    });
+  document.getElementById('modal-confirm').textContent = 'Сбросить';
+}
+
+function showTemporaryPassword(user, res) {
+  openModal('Временный пароль', `
+    <div style="font-size:13px;line-height:1.6">${escHtml(user.full_name || '')}<br>
+      Логин: <strong>${escHtml(res.login)}</strong></div>
+    <div id="tmp-password" style="font-family:monospace;font-size:20px;font-weight:700;margin:12px 0;user-select:all;word-break:break-all">${escHtml(res.temporary_password)}</div>
+    <button type="button" class="btn btn-sm btn-primary" id="tmp-password-copy">Скопировать логин и пароль</button>
+    <div style="font-size:12px;color:var(--text3);margin-top:12px">Показывается один раз: после закрытия окна посмотреть его нельзя, только сбросить заново. Передайте пароль лично или по телефону.</div>`,
+    null);
+  document.getElementById('tmp-password-copy').onclick = e =>
+    copyTextBtn(`Логин: ${res.login}\nПароль: ${res.temporary_password}`, e.currentTarget);
 }
 
 async function deleteUser(userId) {

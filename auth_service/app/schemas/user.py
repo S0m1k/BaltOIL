@@ -23,6 +23,12 @@ class UserShortResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class PasswordResetByAdminResponse(BaseModel):
+    """Временный пароль — показывается админу один раз, повторно получить нельзя."""
+    login: str
+    temporary_password: str
+
+
 class UserDirectoryEntry(BaseModel):
     """Минимальная информация о пользователе для разрешения id → имя в чатах.
     Без email/телефона — безопасно отдавать любому залогиненному."""
