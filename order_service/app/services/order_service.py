@@ -729,7 +729,7 @@ async def create_order(
             if invoice_doc is not None and ctx.client_type == "company":
                 try:
                     await document_service.send_document_to_chat(
-                        db, order, invoice_doc, actor.token,
+                        db, order, invoice_doc, actor,
                     )
                 except Exception as exc:
                     log.warning("Auto-send invoice to chat failed for order %s: %s", order.id, exc)

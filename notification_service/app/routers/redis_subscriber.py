@@ -133,7 +133,7 @@ def _build_chat_request(payload: dict) -> PublishRequest | None:
     participant_ids = payload.get("participant_ids", [])
     sender_id = payload.get("sender_id")
     conv_id = payload.get("conv_id")
-    sender_name = payload.get("sender_name", "Someone")
+    sender_name = payload.get("sender_name") or "СЗТК"
     body = payload.get("body", "")
 
     # Notify everyone except the sender
@@ -147,7 +147,7 @@ def _build_chat_request(payload: dict) -> PublishRequest | None:
     return PublishRequest(
         user_ids=recipients,
         type=NotificationType.CHAT_MESSAGE,
-        title=f"New message from {sender_name}",
+        title=f"Новое сообщение от {sender_name}",
         body=body[:120],
         entity_type="conversation",
         entity_id=uuid.UUID(conv_id) if conv_id else None,

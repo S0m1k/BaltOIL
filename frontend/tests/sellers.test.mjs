@@ -13,7 +13,7 @@ const fns = new Function(`${block[0]}
 return { sellerStyleLabel, activeSellers, sellerFieldVisible, withSellerId,
   sellerSelectionForDuplicate, sellerBadgeText, sellerQuery, canChangeOrderSeller,
   attachResultLine, sellerTitlesLine, preselectedSellerId, splitSellers, ttnShipperText,
-  sellerAutofillValues, sellerTransferInfo, invoiceNumberText };`)();
+  sellerAutofillValues, sellerTransferInfo, docSequence, changedNumbering };`)();
 
 const MAIN = { id: 'm1', code: 'LIDER', title: 'ООО СЗТК', is_default: true, is_active: true };
 const SECOND = { id: 's2', code: 'SZTK2', title: 'ООО Вторая', is_default: false, is_active: true };
@@ -129,7 +129,13 @@ test('перенос заявки: со счётом — можно, с пред
   }
 });
 
-test('номер счёта показываем как в счёте', () => {
-  assert.equal(fns.invoiceNumberText(16), '0016');
-  assert.equal(fns.invoiceNumberText(12345), '12345');
+test('номера документов: отправляем только изменённые (15.12.2026)', () => {
+  const now = { next_invoice: 1, next_contract: 1 };
+  assert.deepEqual(fns.changedNumbering(now, '4', '3'), { next_invoice: 4, next_contract: 3 });
+  assert.deepEqual(fns.changedNumbering(now, '004', '1'), { next_invoice: 4 });
+  assert.deepEqual(fns.changedNumbering(now, '1', '1'), {});
+  for (const bad of ['', '0', '-1', '1.5', 'abc']) {
+    assert.equal(fns.changedNumbering(now, bad, '3'), null);
+    assert.equal(fns.docSequence(bad), null);
+  }
 });

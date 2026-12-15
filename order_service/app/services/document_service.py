@@ -162,7 +162,8 @@ _INVOICE_COUNTER_KEY = "INV"
 
 
 async def _next_doc_number(
-    db: AsyncSession, doc_type: DocumentType, seller_code: str = LEGACY_SELLER_CODE
+    db: AsyncSession, doc_type: DocumentType, seller_code: str = LEGACY_SELLER_CODE,
+    *, year: int | None = None,
 ) -> str:
     """Сгенерировать номер документа продавца.
 
@@ -172,23 +173,25 @@ async def _next_doc_number(
 
     Продавцы (08.12.2026, Ирина: «для новой организации нумерация с нуля»):
     у исторического продавца (LIDER) ключи прежние — его номера не сдвигаются;
-    у остальных ключ с префиксом кода ("{код}:INV", "{код}:TTN-2026") — счётчики
-    с нуля, формат номера тот же (см. seller_numbering).
+    у остальных ключ с префиксом кода ("{код}:INV-2026", "{код}:TTN-2026") —
+    счётчики с нуля, счета заново каждый год (см. seller_numbering).
 
     Атомарно через DocNumberCounter (INSERT ... ON CONFLICT DO UPDATE ... RETURNING) —
     как нумерация заказов/договоров. Прежний COUNT(*)+1 давал гонки: две одновременные
     доставки получали один номер → IntegrityError на flush внутри транзакции перехода.
     """
+    year = year or datetime.now(timezone.utc).year
     if doc_type.value in _INVOICE_DOC_TYPE_VALUES:
-        seq: int = await _bump_doc_counter(db, seller_numbering.invoice_counter_key(seller_code))
-        return seller_numbering.format_invoice_number(seq)
+        seq: int = await _bump_doc_counter(
+            db, seller_numbering.invoice_counter_key(seller_code, year)
+        )
+        return seller_numbering.format_invoice_number(seller_code, seq)
 
     prefix = {
         "ttn": "TTN",
         "upd": "UPD",
         "poa": "POA",
     }[doc_type.value]
-    year = datetime.now(timezone.utc).year
     seq2 = await _bump_doc_counter(
         db, seller_numbering.doc_counter_key(seller_code, prefix, year)
     )
@@ -793,8 +796,9 @@ async def generate_invoice_preliminary(
     existing = await _existing_document(db, order.id, DocumentType.INVOICE_PRELIMINARY)
     if existing:
         return existing
-    doc_number = await _next_doc_number(db, DocumentType.INVOICE_PRELIMINARY, seller_row.code)
-    now_str = datetime.now(timezone.utc).strftime("%d.%m.%Y")
+    now = datetime.now(timezone.utc)
+    doc_number = await _next_doc_number(db, DocumentType.INVOICE_PRELIMINARY, seller_row.code, year=now.year)
+    now_str = now.strftime("%d.%m.%Y")
     basis = await _invoice_basis(db, order, DocumentType.INVOICE_PRELIMINARY, buyer=buyer)
     ctx = _build_invoice_ctx(
         doc_number=doc_number, issued_at=now_str,
@@ -818,6 +822,7 @@ async def generate_invoice_preliminary(
         seller_id=order.seller_id,
         doc_type=DocumentType.INVOICE_PRELIMINARY,
         doc_number=doc_number,
+        numbering_year=seller_numbering.invoice_numbering_year(seller_row.code, now.year),
         status=status,
         seller_snapshot=seller,
         buyer_snapshot=buyer,
@@ -846,8 +851,9 @@ async def generate_invoice_final(
     existing = await _existing_document(db, order.id, DocumentType.INVOICE_FINAL)
     if existing:
         return existing
-    doc_number = await _next_doc_number(db, DocumentType.INVOICE_FINAL, seller_row.code)
-    now_str = datetime.now(timezone.utc).strftime("%d.%m.%Y")
+    now = datetime.now(timezone.utc)
+    doc_number = await _next_doc_number(db, DocumentType.INVOICE_FINAL, seller_row.code, year=now.year)
+    now_str = now.strftime("%d.%m.%Y")
     basis = await _invoice_basis(db, order, DocumentType.INVOICE_FINAL, buyer=buyer)
     ctx = _build_invoice_ctx(
         doc_number=doc_number, issued_at=now_str,
@@ -871,6 +877,7 @@ async def generate_invoice_final(
         seller_id=order.seller_id,
         doc_type=DocumentType.INVOICE_FINAL,
         doc_number=doc_number,
+        numbering_year=seller_numbering.invoice_numbering_year(seller_row.code, now.year),
         status=status,
         seller_snapshot=seller,
         buyer_snapshot=buyer,
@@ -903,8 +910,8 @@ async def generate_invoice(
     seller_row = await _seller_row(db, order.seller_id)
     seller = await get_seller_snapshot(db, order.seller_id)
     buyer  = await _fetch_buyer_snapshot(order)
-    doc_number = await _next_doc_number(db, DocumentType.INVOICE, seller_row.code)
     now = datetime.now(timezone.utc)
+    doc_number = await _next_doc_number(db, DocumentType.INVOICE, seller_row.code, year=now.year)
     now_str = now.strftime("%d.%m.%Y")
     basis = await _invoice_basis(db, order, DocumentType.INVOICE, buyer=buyer)
     ctx = _build_invoice_ctx(
@@ -933,6 +940,7 @@ async def generate_invoice(
         seller_id=order.seller_id,
         doc_type=DocumentType.INVOICE,
         doc_number=doc_number,
+        numbering_year=seller_numbering.invoice_numbering_year(seller_row.code, now.year),
         status=status,
         seller_snapshot=seller,
         buyer_snapshot=buyer,
@@ -1142,13 +1150,17 @@ _DOC_TYPE_LABELS_RU = {
 
 
 async def send_document_to_chat(
-    db: AsyncSession, order: Order, doc: Document, actor_token: str,
+    db: AsyncSession, order: Order, doc: Document, actor: TokenUser,
 ) -> dict:
-    """Отправить документ в чат по заявке (диалог клиент↔менеджер).
+    """Отправить документ в чат клиента ЭТОЙ заявки (диалог клиент↔менеджер).
 
-    Находит или создаёт диалог заявки, отправляет сообщение типа 'document',
-    обновляет статус документа на SENT. `actor_token` — JWT вызывающего
-    (менеджера/админа или служебный токен) для авторизации в chat_service.
+    Диалог берём только через client_id заявки (15.12.2026). Раньше код просил
+    список диалогов с order_id и брал первый, но chat_service этот параметр не
+    учитывает и отдаёт все чаты сотрудника: счёт ушёл бы чужому клиенту. Спасало
+    лишь то, что путь был с лишним /api/v1 и всегда отвечал 404.
+
+    Сотрудник пишет от своего имени; если заявку создал сам клиент — сообщение
+    приходит от системы, иначе он «прислал бы счёт сам себе» и без уведомления.
     """
     if doc.status == DocumentStatus.CANCELLED:
         raise ValidationError("Документ аннулирован — отправьте клиенту новый")
@@ -1156,54 +1168,50 @@ async def send_document_to_chat(
         raise ValidationError("PDF ещё не сгенерирован (статус DRAFT). Дождитесь генерации.")
 
     base = settings.chat_service_url.rstrip("/")
-    headers = {"Authorization": f"Bearer {actor_token}"}
+    doc_type_value = doc.doc_type.value if hasattr(doc.doc_type, "value") else doc.doc_type
+    doc_type_label = _DOC_TYPE_LABELS_RU.get(doc_type_value, "Документ")
+    # Подпись документа в чате — отображаемое имя («Счёт 166 ОТК»)
+    doc_display = document_display_name(
+        doc.doc_type, doc.doc_number, doc.buyer_snapshot, override=doc.display_name
+    )
+    client_id = str(order.client_id)
+    message = {
+        "text": f"📄 {doc_type_label} {doc_display} по заявке {order.order_number}",
+        "metadata": {
+            "document_id": str(doc.id),
+            "doc_number": doc.doc_number,
+            "doc_display": doc_display,
+            "doc_type": doc_type_value,
+            "order_id": str(order.id),
+            "order_number": order.order_number,
+            "download_path": f"/api/v1/orders/{order.id}/documents/{doc.id}/download",
+        },
+    }
 
     async with httpx.AsyncClient(timeout=10.0) as client:
-        r = await client.get(
-            f"{base}/api/v1/conversations",
-            params={"order_id": str(order.id)},
-            headers=headers,
-        )
-        r.raise_for_status()
-        convs = r.json()
-
-        if convs:
-            conv_id = convs[0]["id"]
-        else:
-            r2 = await client.post(
-                f"{base}/api/v1/conversations/ensure-client-manager",
-                json={"client_id": str(order.client_id)},
+        if actor.role in ("manager", "admin"):
+            headers = {"Authorization": f"Bearer {actor.token}"}
+            r = await client.post(
+                f"{base}/conversations/ensure-client-manager",
+                json={"client_id": client_id},
                 headers=headers,
             )
-            r2.raise_for_status()
-            conv_id = r2.json()["id"]
-
-        doc_type_value = doc.doc_type.value if hasattr(doc.doc_type, "value") else doc.doc_type
-        doc_type_label = _DOC_TYPE_LABELS_RU.get(doc_type_value, "Документ")
-        # Подпись документа в чате — отображаемое имя («Счёт 166 ОТК»)
-        doc_display = document_display_name(
-            doc.doc_type, doc.doc_number, doc.buyer_snapshot, override=doc.display_name
-        )
-        msg_text = f"📄 {doc_type_label} {doc_display} по заявке {order.order_number}"
-
-        r3 = await client.post(
-            f"{base}/api/v1/conversations/{conv_id}/messages",
-            json={
-                "text": msg_text,
-                "msg_type": "document",
-                "metadata": {
-                    "document_id": str(doc.id),
-                    "doc_number": doc.doc_number,
-                    "doc_display": doc_display,
-                    "doc_type": doc_type_value,
-                    "order_id": str(order.id),
-                    "order_number": order.order_number,
-                    "download_path": f"/api/v1/orders/{order.id}/documents/{doc.id}/download",
-                },
-            },
-            headers=headers,
-        )
-        r3.raise_for_status()
+            r.raise_for_status()
+            conv_id = r.json()["id"]
+            sent = await client.post(
+                f"{base}/conversations/{conv_id}/messages",
+                json={**message, "msg_type": "document"},
+                headers=headers,
+            )
+            sent.raise_for_status()
+        else:
+            sent = await client.post(
+                f"{base}/internal/conversations/client-document",
+                json={**message, "client_id": client_id},
+                headers={"X-Internal-Secret": settings.internal_api_secret},
+            )
+            sent.raise_for_status()
+            conv_id = sent.json()["conversation_id"]
 
     doc.status = DocumentStatus.SENT
     await db.flush()

@@ -1,7 +1,7 @@
 import uuid
 import enum
 from datetime import datetime
-from sqlalchemy import String, Text, DateTime, Integer, Enum as SAEnum, func, ForeignKey, UniqueConstraint
+from sqlalchemy import String, Text, DateTime, Integer, SmallInteger, Enum as SAEnum, func, ForeignKey, UniqueConstraint
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.database import Base
@@ -44,12 +44,16 @@ class Document(Base):
         nullable=False,
     )
     # Продавец, чьей нумерацией выпущен документ. Номер уникален в пределах
-    # продавца (uq_documents_seller_doc_number), а не глобально: у второй
-    # организации счета начинаются с 0001 и не должны сталкиваться с историей.
+    # продавца и года ряда (uq_documents_seller_year_doc_number), а не глобально.
     seller_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("sellers.id"), nullable=False, index=True
     )
     doc_number: Mapped[str] = mapped_column(String(50), nullable=False, index=True)
+    # Год ряда счетов, если нумерация начинается заново каждый год (15.12.2026,
+    # Ирина — новая организация); 0 — ряд без сброса. См. seller_numbering.
+    numbering_year: Mapped[int] = mapped_column(
+        SmallInteger, nullable=False, default=0, server_default="0"
+    )
     # Ручное имя документа (правки 2026-08-24): админ/менеджер может переименовать
     # счёт — это имя перекрывает авто-«{номер} {КраткоеИмяОрг}» везде (файл, чат,
     # письмо, списки). NULL — используется авто-имя. Официальный номер не меняется.
@@ -84,7 +88,9 @@ class Document(Base):
     order: Mapped["Order"] = relationship("Order", back_populates="documents")
 
     __table_args__ = (
-        UniqueConstraint("seller_id", "doc_number", name="uq_documents_seller_doc_number"),
+        UniqueConstraint(
+            "seller_id", "numbering_year", "doc_number", name="uq_documents_seller_year_doc_number"
+        ),
     )
 
 
@@ -97,5 +103,5 @@ class DocNumberCounter(Base):
     """
     __tablename__ = "doc_number_counters"
 
-    prefix_key: Mapped[str] = mapped_column(String(40), primary_key=True)  # "INV" / "TTN-2026" / "{код}:INV"
+    prefix_key: Mapped[str] = mapped_column(String(40), primary_key=True)  # "INV" / "TTN-2026" / "{код}:INV-2026"
     last_seq: Mapped[int] = mapped_column(Integer, nullable=False, default=0)

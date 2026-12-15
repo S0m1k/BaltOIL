@@ -32,6 +32,12 @@ class SystemMessageRequest(BaseModel):
     metadata: dict | None = None
 
 
+class ClientDocumentRequest(BaseModel):
+    client_id: uuid.UUID
+    text: str = Field(..., min_length=1, max_length=4000)
+    metadata: dict
+
+
 class EnsureClientDriverRequest(BaseModel):
     order_id: uuid.UUID
     client_id: uuid.UUID
@@ -59,6 +65,32 @@ async def post_system_message(
     """
     return await message_service.post_system_message(
         db, conv_id, body.text, redis, metadata=body.metadata
+    )
+
+
+@router.post(
+    "/conversations/client-document",
+    response_model=MessageResponse,
+    status_code=201,
+    dependencies=[Depends(_require_internal)],
+)
+async def post_client_document(
+    body: ClientDocumentRequest,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    redis: Annotated[aioredis.Redis, Depends(get_redis)],
+):
+    """Документ клиенту в его чат с менеджером от имени компании (15.12.2026).
+
+    Зовёт order_service, когда заявку создал сам клиент: отправителя-сотрудника
+    нет, а от имени клиента он получил бы счёт «от себя» и без уведомления.
+    """
+    conv = await conversation_service.ensure_client_manager(db, body.client_id)
+    return await message_service.post_system_message(
+        db, conv.id, body.text, redis,
+        metadata=body.metadata,
+        msg_type="document",
+        sender_name="СЗТК",
+        notify_user_ids=[body.client_id],
     )
 
 

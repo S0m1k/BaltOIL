@@ -2982,7 +2982,16 @@ function ymGoal(n){try{if(window.ym)ym(85287763,'reachGoal',n);}catch(e){}}
           </div>
           <div class="form-row"><label class="form-label">Нумерация договоров</label>
             <select class="form-input" id="seller-style"></select>
-            <div style="font-size:11px;color:var(--text3);margin-top:4px">Счета, ТТН и УПД у новой организации нумеруются с 0001. Смена стиля влияет только на следующие договоры.</div>
+            <div style="font-size:11px;color:var(--text3);margin-top:4px">Смена стиля влияет только на следующие договоры.</div>
+          </div>
+          <div id="seller-start-numbers" style="display:none;margin-top:10px">
+            <div style="display:flex;gap:10px">
+              <div style="flex:1"><label class="form-label" for="seller-next-invoice">Следующий счёт №</label>
+                <input type="number" class="form-input" id="seller-next-invoice" min="1" step="1" inputmode="numeric" value="1"></div>
+              <div style="flex:1"><label class="form-label" for="seller-next-contract">Следующий договор №</label>
+                <input type="number" class="form-input" id="seller-next-contract" min="1" step="1" inputmode="numeric" value="1"></div>
+            </div>
+            <div style="font-size:11px;color:var(--text3);margin-top:4px">Если часть уже выставили вручную, укажите номер после последнего. С нового года счета начнутся с 001, договоры продолжат ряд.</div>
           </div>
           <label id="seller-make-default-row" style="display:none;gap:8px;align-items:center;font-size:13px;cursor:pointer;margin-top:8px">
             <input type="checkbox" id="seller-make-default" checked> Сделать основной: новые заявки по умолчанию от неё
@@ -10119,8 +10128,20 @@ function canChangeOrderSeller(order, isStaff, sellers) {
   if (!order || !isStaff || !sellerFieldVisible(true, sellers)) return false;
   return !['delivered', 'cancelled'].includes(order.status);
 }
-// Номер счёта, как в самом счёте: «0016»
-function invoiceNumberText(n) { return String(n).padStart(4, '0'); }
+// Порядковый номер документа из поля ввода; null — не целое число от 1
+function docSequence(value) {
+  const n = Number(String(value ?? '').trim());
+  return Number.isInteger(n) && n >= 1 ? n : null;
+}
+// Только изменённые номера: неизменённый ряд не трогаем, его мог сдвинуть параллельный документ
+function changedNumbering(current, invoiceValue, contractValue) {
+  const invoice = docSequence(invoiceValue), contract = docSequence(contractValue);
+  if (!invoice || !contract) return null;
+  return {
+    ...(invoice === current.next_invoice ? {} : { next_invoice: invoice }),
+    ...(contract === current.next_contract ? {} : { next_contract: contract }),
+  };
+}
 // Перенос заявки на другую нашу организацию (14.12.2026, Ирина): что предупредить.
 // docs — документы заявки; аннулированные не считаем. ТТН/УПД — отгрузка уже оформлена.
 function sellerTransferInfo(docs, paidTotal) {
@@ -10205,7 +10226,7 @@ async function loadSellers() {
   if (!_sellerCreating && (!_sellerSel || !_sellers.some(s => s.id === _sellerSel))) {
     _sellerSel = defaultSellerId(_sellers) || (_sellers[0] && _sellers[0].id) || null;
   }
-  await loadSellerInvoiceNumbers();
+  await loadSellerNumbering();
   renderSellers();
   await loadLegalEntity();
 }
@@ -10234,11 +10255,11 @@ function _sellerCardHTML(s) {
       <span class="seller-chip" style="${s.is_active ? 'color:#10b981;border-color:rgba(16,185,129,.4)' : ''}">${s.is_active ? 'Активна' : 'В архиве'}</span>
     </div>
     <div style="font-size:12px;color:var(--text3);margin-top:4px">Нумерация договоров: ${escHtml(sellerStyleLabel(s.contract_number_style))}</div>
-    ${_sellerInvoiceNo[s.id] ? `<div style="font-size:12px;color:var(--text3);margin-top:2px">Следующий счёт: № ${invoiceNumberText(_sellerInvoiceNo[s.id].next_number)}</div>` : ''}
+    ${_sellerNumbering[s.id] ? `<div style="font-size:12px;color:var(--text3);margin-top:2px">Следующие: счёт № ${escHtml(_sellerNumbering[s.id].next_invoice_label)}, договор № ${escHtml(_sellerNumbering[s.id].next_contract_label)}</div>` : ''}
     <div class="seller-card-actions">
       <button class="btn btn-sm ${sel ? 'btn-primary' : 'btn-ghost'}" onclick="selectSeller('${s.id}')">Реквизиты, подпись, печать</button>
       <button class="btn btn-sm btn-ghost" onclick="openAttachOrganizations('${s.id}')" ${s.is_active ? '' : 'disabled'}>Прикрепить организации</button>
-      ${_sellerInvoiceNo[s.id] ? `<button class="btn btn-sm btn-ghost" onclick="openSellerInvoiceNumber('${s.id}')">Номер счёта</button>` : ''}
+      ${_sellerNumbering[s.id] ? `<button class="btn btn-sm btn-ghost" onclick="openSellerNumbering('${s.id}')">Номера документов</button>` : ''}
       <button class="btn btn-sm btn-ghost" onclick="downloadRequisites('/sellers/${s.id}/requisites',this)" title="Реквизиты файлом Word">⬇ Скачать реквизиты</button>
       ${s.is_default ? '' : `<button class="btn btn-sm btn-ghost" onclick="toggleSellerActive('${s.id}')">${s.is_active ? 'В архив' : 'Вернуть из архива'}</button>`}
       ${(!s.is_default && s.is_active) ? `<button class="btn btn-sm btn-ghost" onclick="makeSellerDefault('${s.id}')">Сделать основной</button>` : ''}
@@ -10247,35 +10268,40 @@ function _sellerCardHTML(s) {
   </div>`;
 }
 
-// С какого номера продолжать счета (14.12.2026, Ирина: «уже начала вручную счета выставлять»)
-let _sellerInvoiceNo = {};
-async function loadSellerInvoiceNumbers() {
+// С каких номеров продолжать счета и договоры (14–15.12.2026, Ирина: «уже начала вручную
+// счета выставлять», «номер договора следующий 003-26, счёта — 004»).
+let _sellerNumbering = {};
+async function loadSellerNumbering() {
   if (currentUser?.role !== 'admin') return;
   const pairs = await Promise.all(activeSellers(_sellers).map(async s => {
-    try { return [s.id, await orderGet(`/sellers/${s.id}/invoice-number`)]; }
-    catch (e) { console.warn('invoice-number', s.code, e.message); return null; }
+    try { return [s.id, await orderGet(`/sellers/${s.id}/numbering`)]; }
+    catch (e) { console.warn('numbering', s.code, e.message); return null; }
   }));
-  _sellerInvoiceNo = Object.fromEntries(pairs.filter(Boolean));
+  _sellerNumbering = Object.fromEntries(pairs.filter(Boolean));
 }
 
-function openSellerInvoiceNumber(id) {
+function openSellerNumbering(id) {
   const s = _sellers.find(x => x.id === id);
-  const no = _sellerInvoiceNo[id];
+  const no = _sellerNumbering[id];
   if (!s || !no) return;
-  openModal(`Номер счёта — ${s.title}`, `
-    <div class="form-group"><label class="form-label">Следующий счёт получит номер</label>
-      <input type="number" id="sin-next" class="form-input" min="1" step="1" inputmode="numeric" value="${no.next_number}"></div>
-    <div style="font-size:12px;color:var(--text3)">${no.last_issued
-      ? `Последний счёт, выпущенный в программе, — № ${invoiceNumberText(no.last_issued)}.`
-      : 'В программе от этой организации счетов ещё не было.'} Если счета уже выставляли вручную, укажите номер после последнего из них.</div>`,
+  openModal(`Номера документов — ${s.title}`, `
+    <div class="form-group"><label class="form-label" for="sn-invoice">Следующий счёт</label>
+      <input type="number" id="sn-invoice" class="form-input" min="1" step="1" inputmode="numeric" value="${no.next_invoice}"></div>
+    <div class="form-group"><label class="form-label" for="sn-contract">Следующий договор (порядковый номер)</label>
+      <input type="number" id="sn-contract" class="form-input" min="1" step="1" inputmode="numeric" value="${no.next_contract}"></div>
+    <div style="font-size:12px;color:var(--text3)">Сейчас следующими будут счёт № ${escHtml(no.next_invoice_label)} и договор № ${escHtml(no.next_contract_label)}. ${no.invoices_restart_yearly
+      ? 'С нового года счета начнутся с 001, договоры продолжат свой ряд.'
+      : 'С нового года номера не сбрасываются.'}</div>`,
     async () => {
-      const next = Number(document.getElementById('sin-next').value);
-      if (!Number.isInteger(next) || next < 1) { toast('Укажите целый номер от 1', 'error'); return; }
+      const body = changedNumbering(no,
+        document.getElementById('sn-invoice').value, document.getElementById('sn-contract').value);
+      if (!body) { toast('Укажите целые номера от 1', 'error'); return; }
+      if (!Object.keys(body).length) { closeModal(); return; }
       try {
-        const res = await orderPut(`/sellers/${id}/invoice-number`, { next_number: next });
-        _sellerInvoiceNo = { ..._sellerInvoiceNo, [id]: res };
+        const res = await orderPut(`/sellers/${id}/numbering`, body);
+        _sellerNumbering = { ..._sellerNumbering, [id]: res };
         closeModal();
-        toast(`Следующий счёт — № ${invoiceNumberText(res.next_number)}`);
+        toast(`Следующие: счёт № ${res.next_invoice_label}, договор № ${res.next_contract_label}`);
         renderSellers();
       } catch (e) { toast(e.message, 'error'); }
     });
@@ -10475,6 +10501,8 @@ async function loadLegalEntity() {
   if (autofillMsg) autofillMsg.textContent = SELLER_AUTOFILL_HINT;
   const mkDefault = document.getElementById('seller-make-default-row');
   if (mkDefault) mkDefault.style.display = _sellerCreating ? 'flex' : 'none';
+  const startNumbers = document.getElementById('seller-start-numbers');
+  if (startNumbers) startNumbers.style.display = _sellerCreating ? '' : 'none';
   if (_sellerCreating) {
     form.reset();
     _fillSellerStyleSelect('seq_dash_year');
@@ -10641,7 +10669,14 @@ async function saveLegalEntity(ev) {
         toast('Код: 2–12 символов, латиница/цифры/_, первый — буква', 'error');
         return;
       }
+      const nextInvoice = docSequence(document.getElementById('seller-next-invoice').value);
+      const nextContract = docSequence(document.getElementById('seller-next-contract').value);
+      if (!nextInvoice || !nextContract) {
+        toast('Номера следующего счёта и договора — целые числа от 1', 'error');
+        return;
+      }
       const created = await orderPost('/sellers', {
+        next_invoice: nextInvoice, next_contract: nextContract,
         code, title, contract_number_style: document.getElementById('seller-style').value,
         is_default: !!document.getElementById('seller-make-default')?.checked,
         legal_entity: data,
@@ -11809,7 +11844,7 @@ function msgHTML(m) {
   <div class="msg-row ${mine ? 'mine' : ''}${isPinned ? ' pinned' : ''}" id="msg-${m.id}" data-created="${escHtml(m.created_at)}">
     <div class="msg-avatar">${escHtml(initials)}</div>
     <div class="msg-bubble" onclick="toggleMsgActions(event, '${escHtml(m.id)}')">
-      ${!mine ? `<div class="msg-meta">${escHtml(m.sender_name)} · <span style="color:var(--text3)">${m.sender_role}</span></div>` : ''}
+      ${!mine ? `<div class="msg-meta">${escHtml(m.sender_name)}${m.sender_role === 'system' ? '' : ` · <span style="color:var(--text3)">${escHtml(m.sender_role)}</span>`}</div>` : ''}
       ${replyQuoteHtml}
       ${bodyHtml}
       <div class="msg-time">${fmtTime(m.created_at)}${isPinned ? ` · <span title="Закреплено" style="color:var(--amber)">${icon('push-pin-simple', 11)}</span>` : ''}${mine ? msgStatusHTML(m) : ''}</div>

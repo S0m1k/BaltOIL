@@ -221,7 +221,7 @@ class _CounterDb:
 
 def _patch_seller(monkeypatch, code="NEWCO"):
     async def require(_db, sid):
-        return SimpleNamespace(id=sid, code=code)
+        return SimpleNamespace(id=sid, code=code, contract_number_style="seq_dash_year")
     monkeypatch.setattr(seller_service, "require", require)
 
 
@@ -229,15 +229,15 @@ def _patch_seller(monkeypatch, code="NEWCO"):
 async def test_invoice_numbering_continues_after_manual_invoices(monkeypatch):
     _patch_seller(monkeypatch)
     db = _CounterDb(last_issued=None)
-    res = await seller_service.set_next_invoice_number(db, uuid.uuid4(), 16, ADMIN)
-    assert res["next_number"] == 16
-    assert db.counter["prefix_key"] == "NEWCO:INV" and db.counter["last_seq"] == 15
+    await seller_service.set_next_invoice_number(db, uuid.uuid4(), 16, ADMIN)
+    year = datetime.now(timezone.utc).year
+    assert db.counter["prefix_key"] == f"NEWCO:INV-{year}" and db.counter["last_seq"] == 15
 
 
 @pytest.mark.asyncio
 async def test_invoice_number_cannot_repeat_issued(monkeypatch):
     _patch_seller(monkeypatch)
-    with pytest.raises(ValidationError, match="0020"):
+    with pytest.raises(ValidationError, match="020"):
         await seller_service.set_next_invoice_number(_CounterDb(20), uuid.uuid4(), 20, ADMIN)
     await seller_service.set_next_invoice_number(_CounterDb(20), uuid.uuid4(), 21, ADMIN)
 

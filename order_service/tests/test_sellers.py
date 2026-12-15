@@ -76,19 +76,18 @@ class CounterSession:
 # ── Чистые правила нумерации ──────────────────────────────────────────────────
 
 def test_default_seller_keeps_legacy_counter_keys():
-    assert seller_numbering.invoice_counter_key("LIDER") == "INV"
+    assert seller_numbering.invoice_counter_key("LIDER", 2027) == "INV"
     assert seller_numbering.doc_counter_key("LIDER", "TTN", 2026) == "TTN-2026"
-    assert seller_numbering.contract_counter_key("LIDER", "seq_slash_month", 2026) == "GLOBAL"
+    assert seller_numbering.contract_counter_key("LIDER") == "GLOBAL"
     assert counter_key(TtnKind.COMPANY, 2026, "LIDER") == "ttn-2026"
     assert counter_key(TtnKind.COMPANY, 2026) == "ttn-2026"  # без продавца — как раньше
     assert counter_key(TtnKind.INDIVIDUAL, 2026, "LIDER") == "ttn-2026-individual"
 
 
 def test_second_seller_gets_prefixed_keys():
-    assert seller_numbering.invoice_counter_key("SECOND") == "SECOND:INV"
+    assert seller_numbering.invoice_counter_key("SECOND", 2026) == "SECOND:INV-2026"
     assert seller_numbering.doc_counter_key("SECOND", "UPD", 2026) == "SECOND:UPD-2026"
-    assert seller_numbering.contract_counter_key("SECOND", "seq_dash_year", 2026) == "SECOND:2026"
-    assert seller_numbering.contract_counter_key("SECOND", "seq_slash_month", 2026) == "SECOND:GLOBAL"
+    assert seller_numbering.contract_counter_key("SECOND") == "SECOND:GLOBAL"
     assert counter_key(TtnKind.COMPANY, 2026, "SECOND") == "SECOND:ttn-2026"
 
 
@@ -111,8 +110,8 @@ async def test_default_seller_invoice_continues_existing_series():
 @pytest.mark.asyncio
 async def test_second_seller_invoice_starts_from_zero_and_does_not_touch_default():
     db = CounterSession({"INV": 144})
-    assert await document_service._next_doc_number(db, DocumentType.INVOICE, "SECOND") == "0001"
-    assert await document_service._next_doc_number(db, DocumentType.INVOICE, "SECOND") == "0002"
+    assert await document_service._next_doc_number(db, DocumentType.INVOICE, "SECOND") == "001"
+    assert await document_service._next_doc_number(db, DocumentType.INVOICE, "SECOND") == "002"
     assert db.counters["INV"] == 144  # счётчик основного продавца не сдвинулся
 
 
@@ -153,7 +152,8 @@ async def test_default_seller_contract_number_unchanged(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_second_seller_contract_number_year_style_resets_each_year(monkeypatch):
+async def test_second_seller_contracts_continue_into_new_year(monkeypatch):
+    """15.12.2026, Ирина: «по договорам нумерация продолжается»."""
     monkeypatch.setattr(contract_service, "datetime", _FrozenDT)
     db = CounterSession({"GLOBAL": 57})
     assert await contract_service._next_contract_number(db, SECOND) == "001-26"
@@ -161,7 +161,7 @@ async def test_second_seller_contract_number_year_style_resets_each_year(monkeyp
     assert db.counters["GLOBAL"] == 57
     _FrozenDT.frozen = datetime(2027, 1, 15, tzinfo=timezone.utc)
     try:
-        assert await contract_service._next_contract_number(db, SECOND) == "001-27"
+        assert await contract_service._next_contract_number(db, SECOND) == "003-27"
     finally:
         _FrozenDT.frozen = datetime(2026, 12, 8, tzinfo=timezone.utc)
 
@@ -512,7 +512,8 @@ async def test_create_seller_route_can_make_it_default(monkeypatch, make_default
     monkeypatch.setattr(sellers_router.seller_service, "update_seller", upd)
     monkeypatch.setattr(sellers_router.legal_entity_service, "create_version", version)
     data = SimpleNamespace(code="NEWCO", title="Новая", contract_number_style="seq_dash_year",
-                           is_default=make_default, legal_entity=object())
+                           is_default=make_default, legal_entity=object(),
+                           next_invoice=None, next_contract=None)
     await sellers_router.create_seller(data, ADMIN, None, Db())
     moved = [(created.id, {"is_default": True})] if make_default else []
     assert calls == ["requisites", *moved, "commit"]

@@ -36,6 +36,9 @@ class SellerCreate(BaseModel):
     title: str = Field(..., min_length=1, max_length=255, description="Как показывать в списках")
     contract_number_style: ContractStyle = "seq_dash_year"
     is_default: bool = Field(False, description="Сразу сделать основной (новые заявки — от неё)")
+    # Часть документов уже выставили вручную — с каких номеров продолжить (15.12.2026)
+    next_invoice: int | None = Field(None, ge=1, le=999_999)
+    next_contract: int | None = Field(None, ge=1, le=999_999)
     legal_entity: LegalEntityCreate
 
 
@@ -46,14 +49,18 @@ class SellerUpdate(BaseModel):
     is_default: bool | None = None
 
 
-class InvoiceNumberingOut(BaseModel):
-    """Нумерация счетов организации: какой номер будет следующим."""
-    next_number: int
-    last_issued: int | None = None  # последний выпущенный в программе
+class NumberingOut(BaseModel):
+    """Какие номера получат следующий счёт и следующий договор организации."""
+    next_invoice: int
+    next_invoice_label: str      # «004»
+    next_contract: int
+    next_contract_label: str     # «003-26»
+    invoices_restart_yearly: bool
 
 
-class InvoiceNumberingUpdate(BaseModel):
-    next_number: int = Field(..., ge=1, le=999_999)
+class NumberingUpdate(BaseModel):
+    next_invoice: int | None = Field(None, ge=1, le=999_999)
+    next_contract: int | None = Field(None, ge=1, le=999_999)
 
 
 class AttachOrganizationsRequest(BaseModel):

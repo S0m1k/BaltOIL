@@ -152,6 +152,9 @@ async def post_system_message(
     text: str,
     redis: aioredis.Redis,
     metadata: dict | None = None,
+    msg_type: str = "system",
+    sender_name: str = "Система",
+    notify_user_ids: list[uuid.UUID] | None = None,
 ) -> Message:
     """Вставить системное сообщение в диалог.
     Используется внутренними сервисами (call_service, future order_service)
@@ -160,7 +163,8 @@ async def post_system_message(
 
     Системные сообщения НЕ публикуются в events:chat (notification_service
     их не разносит как «новое сообщение»), но публикуются в chat:{conv_id}
-    чтобы WS-клиенты увидели их мгновенно.
+    чтобы WS-клиенты увидели их мгновенно. Исключение — notify_user_ids: этим
+    людям уходит обычное уведомление о сообщении (счёт клиенту, 15.12.2026).
     """
     # Проверка существования и не-архивности диалога
     result = await db.execute(
@@ -176,8 +180,8 @@ async def post_system_message(
         conversation_id=conv_id,
         sender_id=SYSTEM_SENDER_ID,
         sender_role="system",
-        sender_name="Система",
-        msg_type="system",
+        sender_name=sender_name,
+        msg_type=msg_type,
         text=text,
         msg_metadata=metadata,
     )
@@ -206,6 +210,19 @@ async def post_system_message(
         }))
     except Exception:
         logger.exception("Failed to publish system message to WS channel")
+
+    if notify_user_ids:
+        try:
+            await redis.publish("events:chat", json.dumps({
+                "event": "chat_message",
+                "conv_id": str(conv_id),
+                "sender_id": str(SYSTEM_SENDER_ID),
+                "sender_name": sender_name,
+                "body": text,
+                "participant_ids": [str(uid) for uid in notify_user_ids],
+            }))
+        except Exception:
+            logger.exception("Failed to publish chat event for system message")
 
     return msg
 

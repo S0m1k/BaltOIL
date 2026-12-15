@@ -142,6 +142,9 @@ async def download_document(
 
     if doc.order_id != order_id:
         raise ForbiddenError("Документ не принадлежит этой заявке")
+    # Ссылка на старый счёт остаётся в чате после смены нашей организации
+    if doc.status == DocumentStatus.CANCELLED:
+        raise NotFoundError("Документ аннулирован — новый в карточке заявки")
     # SENT тоже: счёт юрлицу ≤3000 л уходит в чат сразу при создании заявки, и кнопка
     # «PDF» в карточке отвечала «ещё не готов» (найдено 15.12.2026)
     if doc.status not in (DocumentStatus.READY, DocumentStatus.SENT) or not doc.file_path:
@@ -258,7 +261,7 @@ async def send_document_to_chat(
         raise ForbiddenError("Документ не принадлежит этой заявке")
 
     try:
-        result = await document_service.send_document_to_chat(db, order, doc, actor.token)
+        result = await document_service.send_document_to_chat(db, order, doc, actor)
     except httpx.HTTPStatusError as exc:
         log.error("Chat service error sending doc %s: %s %s", document_id, exc.response.status_code, exc.response.text)
         raise ValidationError(f"Ошибка чат-сервиса: {exc.response.status_code}")

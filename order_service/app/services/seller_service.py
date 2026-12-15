@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import re
 import uuid
+from datetime import datetime, timezone
 
 from sqlalchemy import Integer, cast, func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -18,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import TokenUser
 from app.core.exceptions import ConflictError, ForbiddenError, NotFoundError, ValidationError
+from app.models.contract import Contract, ContractMonthCounter
 from app.models.document import DocNumberCounter, Document, DocumentType
 from app.models.seller import CONTRACT_NUMBER_STYLES, Seller
 from app.services import seller_numbering
@@ -174,56 +176,114 @@ _INVOICE_TYPES = (
 )
 
 
-async def _last_issued_invoice(db: AsyncSession, seller_id: uuid.UUID) -> int | None:
-    """Наибольший номер счёта организации в программе (аннулированные тоже: номер занят)."""
+async def _last_issued_invoice(
+    db: AsyncSession, seller_id: uuid.UUID, numbering_year: int
+) -> int | None:
+    """Наибольший номер счёта в ряду организации (аннулированные тоже: номер занят)."""
     # substring по regex даёт NULL для старых номеров вида INV-2026-000069
     number = cast(func.substring(Document.doc_number, "^[0-9]{1,9}$"), Integer)
     return (await db.execute(
         select(func.max(number)).where(
             Document.seller_id == seller_id, Document.doc_type.in_(_INVOICE_TYPES),
+            Document.numbering_year == numbering_year,
         )
     )).scalar_one_or_none()
 
 
-async def get_invoice_numbering(db: AsyncSession, seller_id: uuid.UUID) -> dict:
-    seller = await require(db, seller_id)
-    key = seller_numbering.invoice_counter_key(seller.code)
-    last_seq = (await db.execute(
-        select(DocNumberCounter.last_seq).where(DocNumberCounter.prefix_key == key)
+async def _last_issued_contract(db: AsyncSession, seller_id: uuid.UUID) -> int | None:
+    """Наибольший порядковый номер договора организации («003-26» → 3)."""
+    number = cast(func.substring(Contract.contract_number, "^([0-9]{1,9})[-/]"), Integer)
+    return (await db.execute(
+        select(func.max(number)).where(Contract.seller_id == seller_id)
     )).scalar_one_or_none()
+
+
+async def get_numbering(db: AsyncSession, seller_id: uuid.UUID) -> dict:
+    """Какие номера получат следующий счёт и следующий договор организации."""
+    seller = await require(db, seller_id)
+    now = datetime.now(timezone.utc)
+    invoice_seq = (await db.execute(
+        select(DocNumberCounter.last_seq).where(
+            DocNumberCounter.prefix_key == seller_numbering.invoice_counter_key(seller.code, now.year)
+        )
+    )).scalar_one_or_none() or 0
+    contract_seq = (await db.execute(
+        select(ContractMonthCounter.last_seq).where(
+            ContractMonthCounter.month_key == seller_numbering.contract_counter_key(seller.code)
+        )
+    )).scalar_one_or_none() or 0
     return {
-        "next_number": (last_seq or 0) + 1,
-        "last_issued": await _last_issued_invoice(db, seller_id),
+        "next_invoice": invoice_seq + 1,
+        "next_invoice_label": seller_numbering.format_invoice_number(seller.code, invoice_seq + 1),
+        "next_contract": contract_seq + 1,
+        "next_contract_label": seller_numbering.format_contract_number(
+            seller.contract_number_style, contract_seq + 1, month=now.month, year=now.year
+        ),
+        "invoices_restart_yearly": not seller_numbering.is_legacy_seller(seller.code),
     }
 
 
 async def set_next_invoice_number(
     db: AsyncSession, seller_id: uuid.UUID, next_number: int, actor: TokenUser
-) -> dict:
+) -> None:
     """С какого номера продолжать счета организации (admin).
 
     14.12.2026, Ирина: «я тебе скажу, с какого счёта пойдёт нумерация, я уже начала
     вручную счета выставлять». Номер не больше уже выпущенного → 422: иначе следующий
-    счёт упрётся в uq_documents_seller_doc_number.
+    счёт упрётся в uq_documents_seller_year_doc_number.
     """
     _require_admin(actor)
     seller = await require(db, seller_id)
+    year = datetime.now(timezone.utc).year
     last_seq = next_number - 1
     # Сначала счётчик (блокирует строку от параллельного счёта), потом проверка
     await db.execute(
         pg_insert(DocNumberCounter)
-        .values(prefix_key=seller_numbering.invoice_counter_key(seller.code), last_seq=last_seq)
+        .values(prefix_key=seller_numbering.invoice_counter_key(seller.code, year), last_seq=last_seq)
         .on_conflict_do_update(index_elements=["prefix_key"], set_={"last_seq": last_seq})
     )
-    last_issued = await _last_issued_invoice(db, seller_id)
+    last_issued = await _last_issued_invoice(
+        db, seller_id, seller_numbering.invoice_numbering_year(seller.code, year)
+    )
     if last_issued is not None and next_number <= last_issued:
         raise ValidationError(
-            f"Счёт № {seller_numbering.format_invoice_number(last_issued)} уже выпущен — "
+            f"Счёт № {seller_numbering.format_invoice_number(seller.code, last_issued)} уже выпущен — "
             f"укажите номер не меньше {last_issued + 1}"
         )
     log.info("audit action=seller.invoice_number_set actor_id=%s seller_id=%s next=%s",
              actor.id, seller_id, next_number)
-    return {"next_number": next_number, "last_issued": last_issued}
+
+
+async def set_next_contract_number(
+    db: AsyncSession, seller_id: uuid.UUID, next_number: int, actor: TokenUser
+) -> None:
+    """С какого номера продолжать договоры (15.12.2026, Ирина: «следующий 003-26»)."""
+    _require_admin(actor)
+    seller = await require(db, seller_id)
+    last_seq = next_number - 1
+    await db.execute(
+        pg_insert(ContractMonthCounter)
+        .values(month_key=seller_numbering.contract_counter_key(seller.code), last_seq=last_seq)
+        .on_conflict_do_update(index_elements=["month_key"], set_={"last_seq": last_seq})
+    )
+    last_issued = await _last_issued_contract(db, seller_id)
+    if last_issued is not None and next_number <= last_issued:
+        raise ValidationError(
+            f"Договор с порядковым номером {last_issued:03d} уже есть — "
+            f"укажите номер не меньше {last_issued + 1}"
+        )
+    log.info("audit action=seller.contract_number_set actor_id=%s seller_id=%s next=%s",
+             actor.id, seller_id, next_number)
+
+
+async def set_numbering(
+    db: AsyncSession, seller_id: uuid.UUID, actor: TokenUser,
+    *, next_invoice: int | None = None, next_contract: int | None = None,
+) -> None:
+    if next_invoice is not None:
+        await set_next_invoice_number(db, seller_id, next_invoice, actor)
+    if next_contract is not None:
+        await set_next_contract_number(db, seller_id, next_contract, actor)
 
 
 async def update_seller(

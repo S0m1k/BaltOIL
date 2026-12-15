@@ -53,17 +53,16 @@ _MONTHS_RU = (
 # Это стиль основного продавца (seq_slash_month, ключ "GLOBAL").
 #
 # 08.12.2026, Ирина: у второй нашей организации номер договора «номер-год»
-# (005-26), нумерация с нуля — стиль seq_dash_year, счётчик "{код}:{YYYY}"
-# обнуляется каждый год. Ключи и формат — в seller_numbering.
+# (005-26), нумерация с нуля — стиль seq_dash_year. 15.12.2026, Ирина: «по
+# договорам нумерация продолжается» — с нового года ряд НЕ обнуляется (051-27
+# после 050-26). Ключи и формат — в seller_numbering.
 _GLOBAL_CONTRACT_COUNTER_KEY = seller_numbering.LEGACY_CONTRACT_KEY
 
 
 async def _next_contract_number(db: AsyncSession, seller: Seller) -> str:
     """Атомарно выдать номер договора продавца: '058/06' или '005-26' (по его стилю)."""
     now = datetime.now(timezone.utc)
-    key = seller_numbering.contract_counter_key(
-        seller.code, seller.contract_number_style, now.year
-    )
+    key = seller_numbering.contract_counter_key(seller.code)
     stmt = (
         pg_insert(ContractMonthCounter)
         .values(month_key=key, last_seq=1)

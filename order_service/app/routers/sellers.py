@@ -3,8 +3,8 @@
 * GET    /sellers                          — список (staff: активные; admin: все)
 * POST   /sellers                          — создать продавца + первую версию реквизитов (admin)
 * PATCH  /sellers/{id}                     — название/активность/стиль номера/по умолчанию (admin)
-* GET    /sellers/{id}/invoice-number      — следующий номер счёта (admin)
-* PUT    /sellers/{id}/invoice-number      — с какого номера продолжать счета (admin)
+* GET    /sellers/{id}/numbering           — следующие номера счёта и договора (admin)
+* PUT    /sellers/{id}/numbering           — с каких номеров продолжать (admin)
 * GET    /sellers/{id}/requisites          — реквизиты файлом Word (staff)
 * GET    /sellers/{id}/organizations       — организации клиентов с активным договором этого продавца
 * POST   /sellers/{id}/attach-organizations — прикрепить уже заведённые организации клиентов
@@ -27,7 +27,7 @@ from app.routers.contracts import (
 )
 from app.schemas.seller import (
     AttachOrganizationsRequest, AttachOrganizationsResponse, AttachResult,
-    InvoiceNumberingOut, InvoiceNumberingUpdate,
+    NumberingOut, NumberingUpdate,
     SellerCreate, SellerOrganizationRow, SellerOut, SellerUpdate,
 )
 from app.services import contract_service, legal_entity_service, seller_service
@@ -58,6 +58,10 @@ async def create_seller(
         contract_number_style=data.contract_number_style, actor=actor,
     )
     await legal_entity_service.create_version(db, data.legal_entity, actor, seller.id)
+    await seller_service.set_numbering(
+        db, seller.id, actor,
+        next_invoice=data.next_invoice, next_contract=data.next_contract,
+    )
     if data.is_default:
         # 13.12.2026, Ирина: «по умолчанию новая организация» — той же транзакцией
         await seller_service.update_seller(
@@ -84,21 +88,23 @@ async def update_seller(
     return seller
 
 
-@router.get("/{seller_id}/invoice-number", response_model=InvoiceNumberingOut)
-async def get_invoice_number(
+@router.get("/{seller_id}/numbering", response_model=NumberingOut)
+async def get_numbering(
     seller_id: uuid.UUID, _: AdminOnly, db: AsyncSession = Depends(get_db)
 ):
-    return await seller_service.get_invoice_numbering(db, seller_id)
+    return await seller_service.get_numbering(db, seller_id)
 
 
-@router.put("/{seller_id}/invoice-number", response_model=InvoiceNumberingOut)
-async def set_invoice_number(
-    seller_id: uuid.UUID, data: InvoiceNumberingUpdate, actor: CurrentUser, _: AdminOnly,
+@router.put("/{seller_id}/numbering", response_model=NumberingOut)
+async def set_numbering(
+    seller_id: uuid.UUID, data: NumberingUpdate, actor: CurrentUser, _: AdminOnly,
     db: AsyncSession = Depends(get_db),
 ):
-    result = await seller_service.set_next_invoice_number(db, seller_id, data.next_number, actor)
+    await seller_service.set_numbering(
+        db, seller_id, actor, next_invoice=data.next_invoice, next_contract=data.next_contract,
+    )
     await db.commit()
-    return result
+    return await seller_service.get_numbering(db, seller_id)
 
 
 @router.get("/{seller_id}/requisites")
