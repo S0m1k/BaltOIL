@@ -8780,6 +8780,7 @@ async function loadProfile() {
     // у юрлица дополнительно кнопка реквизитов.
     const editReqBtn = `<div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
         <button class="btn btn-sm btn-primary-outline" onclick="openProfileSelfEdit()">${icon('pencil-simple',13)} Редактировать профиль</button>
+        <button class="btn btn-sm btn-primary-outline" onclick="openPasswordChange()">Сменить пароль</button>
         ${(isClient && isCompany) ? `<button class="btn btn-sm btn-primary-outline" onclick="openProfileRequisitesEdit()">${icon('pencil-simple',13)} Редактировать реквизиты</button>` : ''}
       </div>`;
     el.innerHTML = fields.map(([label, value]) =>
@@ -8910,6 +8911,84 @@ async function openProfileSelfEdit() {
       }
     }
   );
+}
+
+// Смена своего пароля — все роли (15.12.2026: временный пароль от админа иначе
+// оставался бы постоянным, сменить его можно было только в приложении).
+// @pure:password-change
+// Те же правила, что на сервере (ChangePasswordRequest).
+function passwordChangeError(current, next, repeat) {
+  if (!current) return 'Введите текущий пароль';
+  if (next.length < 8) return 'Новый пароль должен быть не менее 8 символов';
+  if (!/\d/.test(next)) return 'Новый пароль должен содержать хотя бы одну цифру';
+  if (!/\p{L}/u.test(next)) return 'Новый пароль должен содержать хотя бы одну букву';
+  if (next === current) return 'Новый пароль совпадает с текущим';
+  if (next !== repeat) return 'Пароли не совпадают';
+  return null;
+}
+// @end:password-change
+
+function openPasswordChange() {
+  const field = (id, label, autocomplete) => `
+    <div class="form-group">
+      <label class="form-label" for="${id}">${label}</label>
+      <div style="position:relative">
+        <input type="password" id="${id}" class="form-input" autocomplete="${autocomplete}" style="padding-right:42px">
+        <button type="button" class="pwd-toggle" tabindex="-1" aria-label="Показать пароль" onclick="togglePwd('${id}',this)">${icon('eye', 18)}</button>
+      </div>
+    </div>`;
+  openModal('Сменить пароль', `
+    ${field('pc-current', 'Текущий пароль', 'current-password')}
+    ${field('pc-new', 'Новый пароль', 'new-password')}
+    ${field('pc-repeat', 'Новый пароль ещё раз', 'new-password')}
+    <div id="pc-error"></div>
+    <div style="font-size:12px;color:var(--text3)">Не менее 8 символов, есть буквы и цифры. На других устройствах придётся войти заново.</div>`,
+    submitPasswordChange);
+  document.getElementById('modal-confirm').textContent = 'Сменить';
+}
+
+async function submitPasswordChange() {
+  const value = id => document.getElementById(id).value;
+  const errEl = document.getElementById('pc-error');
+  const next = value('pc-new');
+  const problem = passwordChangeError(value('pc-current'), next, value('pc-repeat'));
+  if (problem) { errEl.innerHTML = `<div class="inline-error">${escHtml(problem)}</div>`; return; }
+  errEl.innerHTML = '';
+  const btn = document.getElementById('modal-confirm');
+  if (btn.disabled) return;  // повторный Enter, пока запрос идёт
+  btn.disabled = true;
+  try {
+    await authPost('/users/me/change-password', { current_password: value('pc-current'), new_password: next });
+  } catch (e) {
+    errEl.innerHTML = `<div class="inline-error">${escHtml(e.message)}</div>`;
+    return;
+  } finally { btn.disabled = false; }
+  closeModal();
+  document.getElementById('modal-body').innerHTML = '';  // пароли не оставляем на странице
+  // Фоновые запросы (чат, уведомления), получившие 401 в этот момент, ждут новый
+  // вход вместо обновления по уже удалённому токену — см. _doRefresh.
+  _refreshPromise = reloginAfterPasswordChange(next).finally(() => { _refreshPromise = null; });
+  if (await _refreshPromise) { toast('Пароль изменён', 'success'); return; }
+  toast('Пароль изменён. Войдите с новым паролем', 'success');
+  _sessionExpired();
+}
+
+// Сервер завершил все входы, включая этот: сразу входим с новым паролем, чтобы
+// человека не выбросило на экран входа.
+async function reloginAfterPasswordChange(password) {
+  for (const login of [currentUser?.email, currentUser?.phone].filter(Boolean)) {
+    const res = await fetch(`${AUTH_URL}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ login, password }),
+    }).catch(() => null);
+    if (!res?.ok) continue;
+    const tokens = await res.json();
+    localStorage.setItem('access_token', tokens.access_token);
+    localStorage.setItem('refresh_token', tokens.refresh_token);
+    return true;
+  }
+  return false;
 }
 
 // ═══════════════════════════════════════════════════════════════

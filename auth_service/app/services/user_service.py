@@ -728,32 +728,15 @@ async def reset_password_by_admin(
 
 
 async def _forget_all_sessions(db: AsyncSession, user_id: uuid.UUID) -> None:
-    """Завершить прежние входы, не задев будущий вход по временному паролю.
+    """Завершить прежние входы, не задев будущий вход по новому паролю.
 
     Refresh-токены именно удаляем: отозванный, но найденный в базе токен со второго
     устройства попал бы в ветку «кража» (auth_service.refresh_tokens) и выбил бы
-    клиента из только что открытой сессии — для него «новый пароль не работает».
+    человека из только что открытой сессии — для него «новый пароль не работает».
+    Украденный токен после удаления тоже бесполезен: его просто нет.
     """
     from app.models.refresh_token import RefreshToken
     await db.execute(delete(RefreshToken).where(RefreshToken.user_id == user_id))
-    await revoke_user_tokens(str(user_id))
-
-
-async def _revoke_all_sessions(db: AsyncSession, user_id: uuid.UUID) -> None:
-    """Отозвать refresh- и access-токены: вход заново на всех устройствах."""
-    from app.models.refresh_token import RefreshToken
-    result = await db.execute(
-        select(RefreshToken).where(
-            RefreshToken.user_id == user_id,
-            RefreshToken.is_revoked == False,  # noqa: E712
-        )
-    )
-    now = datetime.now(timezone.utc)
-    for token in result.scalars().all():
-        token.is_revoked = True
-        # rotated_to_id не трогаем — смена пароля это не ротация, повтор такого
-        # токена обязан уходить в ветку «кража».
-        token.revoked_at = now
     await revoke_user_tokens(str(user_id))
 
 
@@ -765,13 +748,13 @@ async def change_password(
     new_password: str,
     ip_address: str | None = None,
 ) -> None:
-    """User changes their own password. Revokes all existing refresh tokens."""
+    """Пользователь меняет свой пароль; все прежние входы завершаются."""
     if not verify_password(current_password, actor.hashed_password):
         raise AuthError("Неверный текущий пароль")
 
     actor.hashed_password = hash_password(new_password)
 
-    await _revoke_all_sessions(db, actor.id)
+    await _forget_all_sessions(db, actor.id)
 
     await log_action(
         db,

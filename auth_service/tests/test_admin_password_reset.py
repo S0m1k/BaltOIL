@@ -1,4 +1,4 @@
-"""Сброс пароля админом (15.12.2026): новая сессия переживает старое устройство.
+"""Сброс и смена пароля (15.12.2026): новая сессия переживает старое устройство.
 
 Требуется живой PostgreSQL — см. tests/conftest.py.
 """
@@ -48,6 +48,22 @@ async def test_old_device_does_not_kill_session_opened_with_temporary_password(d
     with pytest.raises(AuthError):
         await auth_service.login(db, identifier=PHONE, password="OldPass77")
     new = await auth_service.login(db, identifier=PHONE, password=password)
+
+    with pytest.raises(AuthError):
+        await auth_service.refresh_tokens(db, raw_refresh_token=old.refresh_token)
+    assert (await auth_service.refresh_tokens(db, raw_refresh_token=new.refresh_token)).access_token
+
+
+async def test_old_device_does_not_kill_session_after_own_password_change(db, admin):
+    """Веб после смены своего пароля сразу входит заново — этот вход должен жить."""
+    old = await auth_service.login(db, identifier=admin.email, password="Admin1234!")
+
+    with pytest.raises(AuthError):
+        await user_service.change_password(
+            db, actor=admin, current_password="wrong", new_password="NewPass77")
+    await user_service.change_password(
+        db, actor=admin, current_password="Admin1234!", new_password="NewPass77")
+    new = await auth_service.login(db, identifier=admin.email, password="NewPass77")
 
     with pytest.raises(AuthError):
         await auth_service.refresh_tokens(db, raw_refresh_token=old.refresh_token)

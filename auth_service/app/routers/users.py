@@ -389,6 +389,7 @@ async def get_user_audit(
 
 
 @router.post("/me/change-password", status_code=204)
+@limiter.limit("20/minute")  # чтобы с чужой открытой сессии не подбирали текущий пароль
 async def change_password(
     data: ChangePasswordRequest,
     current_user: CurrentUser,
