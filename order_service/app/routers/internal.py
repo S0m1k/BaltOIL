@@ -55,11 +55,12 @@ async def internal_list_fuel_types(
     _: InternalDep,
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
-    """Возвращает все активные записи каталога (код, label, is_winter, sort_order).
+    """Весь каталог, включая скрытые виды (is_active=false).
 
-    Потребляется delivery_service при обновлении кэша меток топлива.
+    Потребляется delivery_service: названия скрытых видов нужны журналу склада,
+    отчётам и рейсам по уже открытым заявкам.
     """
-    entries = await fuel_type_service.list_active(db)
+    entries = await fuel_type_service.list_all(db)
     return entries
 
 

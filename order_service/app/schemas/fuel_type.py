@@ -17,7 +17,7 @@ class FuelTypeCreate(BaseModel):
     code: str = Field(..., min_length=1, max_length=50, pattern=r"^[a-z0-9_]+$")
     label: str = Field(..., min_length=1, max_length=100)
     is_winter: bool = False
-    sort_order: int = 0
+    sort_order: int | None = None  # не задан — в конец списка
 
 
 class FuelTypeUpdate(BaseModel):

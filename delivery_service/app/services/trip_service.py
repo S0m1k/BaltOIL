@@ -219,10 +219,8 @@ async def create_trip(
 
     inv_fuel = data.inv_fuel_type
     if inv_fuel:
-        fuel_codes = await fuel_catalog_svc.get_fuel_codes()
-        if fuel_codes and inv_fuel not in fuel_codes:
-            # Fail-open: если кэш пуст (catalog недоступен), принимаем любой код
-            raise ValidationError(f"Неизвестный вид топлива для учёта: {inv_fuel!r}")
+        # Вид могли скрыть уже после создания заявки — рейс по ней всё равно нужен
+        await fuel_catalog_svc.ensure_fuel_type(inv_fuel, allow_hidden=True)
 
     trip = Trip(
         order_id=data.order_id,

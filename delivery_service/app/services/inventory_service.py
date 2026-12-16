@@ -120,9 +120,8 @@ async def record_arrival(
     корректировкой (record_adjustment).
     """
     _require_view(actor)
+    await fuel_catalog.ensure_fuel_type(data.fuel_type)
     labels = await fuel_catalog.get_fuel_labels()
-    if data.fuel_type not in labels:
-        raise ValidationError(f"Неизвестный вид топлива: {data.fuel_type!r}")
 
     # Дата не должна быть в далёком будущем (макс. +1 день от сейчас)
     if data.transaction_date:
@@ -143,7 +142,7 @@ async def record_arrival(
     )
     db.add(tx)
     await _upsert_stock(db, data.fuel_type, data.volume)
-    return _tx_to_response(tx)
+    return _tx_to_response(tx, labels)
 
 
 async def record_adjustment(
@@ -162,9 +161,9 @@ async def record_adjustment(
     """
     if actor.role != ROLE_ADMIN:
         raise ForbiddenError("Корректировка остатков доступна только администратору")
+    # Остаток скрытого вида тоже можно поправить
+    await fuel_catalog.ensure_fuel_type(fuel_type, allow_hidden=True)
     labels = await fuel_catalog.get_fuel_labels()
-    if fuel_type not in labels:
-        raise ValidationError(f"Неизвестный вид топлива: {fuel_type!r}")
     if not delta:
         raise ValidationError("Укажите ненулевую корректировку (± литры)")
     if not notes.strip():
@@ -197,9 +196,8 @@ async def record_expense(
     в отчёте («сколько взял всего» / «сколько в бак»).
     """
     _require_view(actor)
+    await fuel_catalog.ensure_fuel_type(data.fuel_type)
     labels = await fuel_catalog.get_fuel_labels()
-    if data.fuel_type not in labels:
-        raise ValidationError(f"Неизвестный вид топлива: {data.fuel_type!r}")
 
     # Имя актора — для колонки «Водитель» в журнале и отчёте
     actor_name = None
@@ -445,8 +443,6 @@ async def generate_report(
 
     all_codes = await fuel_catalog.get_fuel_codes()
     fuel_labels = await fuel_catalog.get_fuel_labels()
-    fuel_types_scope = [fuel_type] if fuel_type else all_codes
-
     # Операции за период (для строк отчёта)
     period_txs = await list_transactions(
         db, actor,
@@ -455,6 +451,11 @@ async def generate_report(
         date_to=date_to,
         limit=10_000,
     )
+
+    # Скрытый вид с операциями за период остаётся в сводке: иначе строки отчёта есть,
+    # а в итогах этих литров нет.
+    moved_codes = {tx.fuel_type for tx in period_txs}
+    fuel_types_scope = [fuel_type] if fuel_type else sorted(moved_codes.union(all_codes))
 
     # Входящий остаток — агрегация на стороне БД (вместо загрузки всех записей в память)
     opening_q = (

@@ -1,6 +1,7 @@
 """Сервис каталога топлива: CRUD + валидация + межсервисный запрос остатков."""
 import logging
-from sqlalchemy import select
+import re
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import httpx
@@ -17,6 +18,27 @@ log = logging.getLogger(__name__)
 # старте сервиса и при каждой правке каталога администратором (2026-11-03).
 _catalog_labels: dict[str, str] = {}
 
+# Исходные названия первых пяти видов в каталоге. Пока админ их не менял, документы
+# печатают прежние длинные названия (FUEL_LABELS в document_service).
+_ORIGINAL_LABELS = {
+    "diesel_summer": "ДТ-Л-К5",
+    "diesel_winter": "ДТ-З-К5",
+    "petrol_92": "АИ-92",
+    "petrol_95": "АИ-95",
+    "fuel_oil": "М-100",
+}
+_PETROL_LABEL = re.compile(r"^АИ[\s–—-]*\d", re.IGNORECASE)
+
+
+def _label_key(label: str) -> str:
+    """Название без пробелов и тире: «ДТ – Л – К5» и «ДТ-Л К5» — одно и то же."""
+    return re.sub(r"[\s–—-]+", "", label).upper()
+
+
+def _is_renamed(code: str, label: str) -> bool:
+    original = _ORIGINAL_LABELS.get(code)
+    return original is None or _label_key(label) != _label_key(original)
+
 
 async def refresh_labels(db: AsyncSession) -> None:
     """Перечитать названия всех видов топлива (включая скрытые) из каталога."""
@@ -27,17 +49,24 @@ async def refresh_labels(db: AsyncSession) -> None:
 def document_name(code: str, legacy: dict[str, str]) -> str:
     """Название топлива в документе.
 
-    Прежние пять кодов (ДТ-Л, ДТ-З, АИ-92/95, мазут) выводятся как раньше — по
-    ним уже выписаны документы. Остальное берём из каталога, поэтому виды,
-    добавленные админом (в т.ч. «ДТ-Е-К5, сорт F»), попадают в документ с
-    собственным названием, а не сырым кодом.
+    Главный — каталог: и добавленные админом, и переименованные виды печатаются с
+    названием из него. Прежние длинные названия (legacy) остаются только у первых
+    пяти видов, пока их не переименовали.
+
+    Жалоба 16.12.2026: «ДТ-Л-К5» переименовали в «ДТ-Л-К5 -27», а счёт и после
+    пересоздания печатал «Дизельное топливо летнее (ДТ-Л-К5)» — не возвращать
+    безусловный приоритет legacy.
     """
-    if code in legacy:
-        return legacy[code]
     label = _catalog_labels.get(code)
+    if code in legacy and (not label or not _is_renamed(code, label)):
+        return legacy[code]
     if not label:
         return code
-    return f"Дизельное топливо ({label})" if label.upper().startswith("ДТ") else label
+    if label.upper().startswith("ДТ"):
+        return f"Дизельное топливо ({label})"
+    if _PETROL_LABEL.match(label):
+        return f"Бензин {label}"
+    return label
 
 
 async def list_active(db: AsyncSession) -> list[FuelTypeCatalog]:
@@ -70,11 +99,16 @@ async def create_fuel_type(db: AsyncSession, data: FuelTypeCreate) -> FuelTypeCa
     existing = await get_by_code(db, data.code)
     if existing is not None:
         raise ValidationError(f"Вид топлива с кодом «{data.code}» уже существует")
+    sort_order = data.sort_order
+    if sort_order is None:
+        # В конец списка: первый в списке вид форма заявки выбирает по умолчанию.
+        last = await db.scalar(select(func.max(FuelTypeCatalog.sort_order)))
+        sort_order = (last or 0) + 1
     entry = FuelTypeCatalog(
         code=data.code,
         label=data.label,
         is_winter=data.is_winter,
-        sort_order=data.sort_order,
+        sort_order=sort_order,
         is_active=True,
     )
     db.add(entry)

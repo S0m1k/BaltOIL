@@ -8673,7 +8673,7 @@ function promptAddFuelType() {
       closeModal();
       try {
         await orderPost('/fuel-types', { code: _fuelCodeFromLabel(label), label, is_winter: isWinter });
-        toast('Вид топлива добавлен');
+        toast('Вид топлива добавлен. Задайте ему цену в тарифах — без цены заявка останется без суммы');
         await loadFuelCatalog();
         loadFuels();
       } catch (e) { toast(e.message, 'error'); }
@@ -8686,7 +8686,7 @@ function promptRenameFuelType(code, currentLabel) {
       <label class="form-label">Название</label>
       <input type="text" id="ft-label" class="form-input" value="${escHtml(currentLabel)}" autofocus>
     </div>
-    <div style="font-size:11px;color:var(--text3)">Код останется ${escHtml(code)} — исторические заявки не пострадают.</div>`,
+    <div style="font-size:11px;color:var(--text3)">Новое название получат все заявки с этим топливом, в том числе старые, и все счета и ТТН, которые вы создадите или пересоздадите после переименования. Если это другое топливо — не переименовывайте, а добавьте новый вид.</div>`,
     async () => {
       const label = document.getElementById('ft-label').value.trim();
       if (!label) { toast('Укажите название', 'error'); return; }
@@ -13303,7 +13303,7 @@ async function openClientOrders(clientId, clientName) {
             </div>
             <div style="font-size:12px;color:var(--text2)">${escHtml(o.delivery_address || '—')}</div>
             <div style="font-size:11px;color:var(--text3);margin-top:4px">
-              ${escHtml(o.fuel_type || '')} · ${Number(o.volume_requested).toLocaleString('ru')} л
+              ${escHtml(fuelLabel(o.fuel_type))} · ${Number(o.volume_requested).toLocaleString('ru')} л
             </div>
           </div>`).join('')}
       </div>`;
@@ -13635,7 +13635,7 @@ async function ccLoadOrders() {
           </div>
           <div style="font-size:12px;color:var(--text2)">${escHtml(o.delivery_address || '—')}</div>
           <div style="font-size:11px;color:var(--text3);margin-top:4px">
-            ${escHtml(o.fuel_type || '')} · ${Number(o.volume_requested).toLocaleString('ru')} л
+            ${escHtml(fuelLabel(o.fuel_type))} · ${Number(o.volume_requested).toLocaleString('ru')} л
             ${o.expected_amount != null ? ` · ${Number(o.expected_amount).toLocaleString('ru-RU',{minimumFractionDigits:2})} ₽` : ''}
           </div>
         </div>`).join('')}
@@ -14617,7 +14617,7 @@ function renderInvReport(rpt, from, to) {
   <div style="margin-bottom:16px">
     <span style="font-family:'SF Mono', ui-monospace, 'Cascadia Code', monospace,monospace;font-size:11px;color:var(--text3)">
       Период: ${escHtml(from)} — ${escHtml(to)}
-      ${rpt.fuel_type_filter ? ' · ' + escHtml(rpt.fuel_type_filter) : ' · Все виды топлива'}
+      ${rpt.fuel_type_filter ? ' · ' + escHtml(fuelLabel(rpt.fuel_type_filter)) : ' · Все виды топлива'}
     </span>
   </div>`;
 

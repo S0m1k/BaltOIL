@@ -159,9 +159,8 @@ async def list_transactions(
 
 async def create_tank(db: AsyncSession, data: TankCreate, actor: TokenUser) -> TankResponse:
     _require_admin(actor)
+    await fuel_catalog.ensure_fuel_type(data.fuel_type)
     labels = await fuel_catalog.get_fuel_labels()
-    if data.fuel_type not in labels:
-        raise ValidationError(f"Неизвестный вид топлива: {data.fuel_type!r}")
     tank = FuelTank(
         name=data.name.strip(),
         fuel_type=data.fuel_type,
@@ -194,9 +193,9 @@ async def update_tank(
     if data.name is not None:
         tank.name = data.name.strip()
     if data.fuel_type is not None:
-        labels = await fuel_catalog.get_fuel_labels()
-        if data.fuel_type not in labels:
-            raise ValidationError(f"Неизвестный вид топлива: {data.fuel_type!r}")
+        # Форма всегда присылает вид топлива: у ёмкости со скрытым видом он не меняется
+        is_same_fuel = data.fuel_type == tank.fuel_type
+        await fuel_catalog.ensure_fuel_type(data.fuel_type, allow_hidden=is_same_fuel)
         tank.fuel_type = data.fuel_type
     if data.is_active is not None:
         tank.is_active = data.is_active
