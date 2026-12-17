@@ -27,6 +27,8 @@ _ORIGINAL_LABELS = {
     "petrol_95": "АИ-95",
     "fuel_oil": "М-100",
 }
+# «ДТ-Л-К5 -27» → марка и температура; в документе температура стоит за скобками
+_DIESEL_WITH_TEMPERATURE = re.compile(r"^(ДТ.*?)\s+([+−–-]\s?\d.*)$", re.IGNORECASE)
 _PETROL_LABEL = re.compile(r"^АИ[\s–—-]*\d", re.IGNORECASE)
 
 
@@ -62,6 +64,9 @@ def document_name(code: str, legacy: dict[str, str]) -> str:
         return legacy[code]
     if not label:
         return code
+    # Решение 17.12.2026: «Дизельное топливо (ДТ-Л-К5) -27», температура за скобками
+    if match := _DIESEL_WITH_TEMPERATURE.match(label):
+        return f"Дизельное топливо ({match[1]}) {match[2]}"
     if label.upper().startswith("ДТ"):
         return f"Дизельное топливо ({label})"
     if _PETROL_LABEL.match(label):
