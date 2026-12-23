@@ -28,7 +28,7 @@ from sqlalchemy.dialects import postgresql  # noqa: E402
 from app.core.dependencies import TokenUser  # noqa: E402
 from app.core.exceptions import ForbiddenError, ValidationError  # noqa: E402
 from app.models.document import DocumentType  # noqa: E402
-from app.models.order import Order, OrderKind, PaymentType  # noqa: E402
+from app.models.order import Order, OrderKind, OrderStatus, PaymentType  # noqa: E402
 from app.models.seller import Seller  # noqa: E402
 from app.schemas.order import OrderCreateRequest, OrderUpdateRequest  # noqa: E402
 from app.services import (  # noqa: E402
@@ -392,6 +392,41 @@ async def test_create_order_client_seller_id_ignored_uses_default(monkeypatch):
     order = await order_service.create_order(FakeDb(), _create_req(seller_id=SECOND_ID), CLIENT_USER)
     assert order.seller_id == DEFAULT_ID
     assert order.payment_type == PaymentType.DEBT  # CRM-36
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("volume, status, invoiced", [
+    (3000, OrderStatus.NEW, True),
+    (3001, OrderStatus.AWAITING_MANAGER, False),
+])
+async def test_approval_threshold_is_strictly_above_3000(monkeypatch, volume, status, invoiced):
+    """Ровно 3000 л: без согласования и с автоматическим счётом; больше — к менеджеру."""
+    _patch_sellers(monkeypatch)
+    _patch_create_order(monkeypatch, [])
+    invoices, notified = [], []
+
+    async def noop(*a, **k):
+        return None
+
+    async def zone(lat, lon):
+        return {"zone_id": str(uuid.uuid4()), "name": "Зона 1", "delivery_price": 1000}
+
+    async def invoice(db, order, actor):
+        invoices.append(order)
+
+    async def notify(order, body=None):
+        notified.append(order)
+
+    monkeypatch.setattr(order_service.contract_service, "create_contract", noop)
+    monkeypatch.setattr(order_service.document_service, "generate_invoice", invoice)
+    monkeypatch.setattr(order_service, "_notify_large_volume", notify)
+    monkeypatch.setattr(order_service, "resolve_zone", zone)
+    order = await order_service.create_order(
+        FakeDb(), _create_req(volume_requested=volume, delivery_lat=59.9, delivery_lon=30.3),
+        CLIENT_USER)
+    assert order.status == status
+    assert bool(invoices) is invoiced
+    assert bool(notified) is not invoiced
 
 
 @pytest.mark.asyncio

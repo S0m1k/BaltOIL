@@ -46,7 +46,7 @@ from app.core.events import publish_order_event
 
 log = logging.getLogger(__name__)
 
-# Порог объёма (л): при >= этого значения счёт не выставляется автоматически —
+# Порог объёма (л): строго больше этого значения счёт не выставляется автоматически —
 # менеджер получает уведомление и выставляет вручную (Д4, решение 2026-06-05).
 LARGE_VOLUME_THRESHOLD_L = 3000
 
@@ -56,7 +56,7 @@ MIN_VOLUME_L = 300
 
 
 async def _notify_large_volume(order: Order, body: str | None = None) -> None:
-    """Уведомить менеджеров: заявка >= порога, счёт нужно выставить вручную."""
+    """Уведомить менеджеров: заявка больше порога, счёт нужно выставить вручную."""
     await publish_order_event({
         "event": "order_large_volume",
         "order_id": str(order.id),
@@ -64,7 +64,7 @@ async def _notify_large_volume(order: Order, body: str | None = None) -> None:
         "manager_id": str(order.manager_id) if order.manager_id else None,
         "driver_id": None,
         "status": order.status.value,
-        "title": f"Заявка №{order.order_number}: объём ≥ 3000 л",
+        "title": f"Заявка №{order.order_number}: объём > 3000 л",
         "body": body or "Счёт не выставлен автоматически — выставьте вручную.",
     })
 
@@ -671,8 +671,13 @@ async def create_order(
     if needs_approval:
         if ctx.client_type == "individual":
             create_comment = "Заявка создана — ожидайте звонка менеджера"
-        else:
+        elif float(data.volume_requested) > LARGE_VOLUME_THRESHOLD_L:
             create_comment = "Заявка создана — объём > 3000 л, требуется согласование менеджера"
+        else:
+            create_comment = (
+                "Заявка создана — стоимость доставки не рассчиталась, "
+                "требуется согласование менеджера"
+            )
     elif is_staff:
         create_comment = "Заявка создана менеджером"
     else:
@@ -705,7 +710,7 @@ async def create_order(
     # Порог 3000 л (Д4): крупные заявки не выставляются автоматически — менеджер
     # получает уведомление и выставляет счёт вручную. ttn_l счетов не имеет.
     if order.order_kind != OrderKind.TTN_L:
-        if float(order.volume_requested) >= LARGE_VOLUME_THRESHOLD_L:
+        if float(order.volume_requested) > LARGE_VOLUME_THRESHOLD_L:
             try:
                 notify_body = (
                     "Заявка ожидает согласования — проверьте её, выставьте счёт "
@@ -1734,7 +1739,7 @@ async def transition_status(
         # Порог 3000 л (Д4): крупные заявки финальный счёт не выставляют
         # автоматически — менеджеру уходит уведомление для ручного выставления.
         delivered_volume = float(order.volume_delivered or order.volume_requested)
-        if delivered_volume >= LARGE_VOLUME_THRESHOLD_L:
+        if delivered_volume > LARGE_VOLUME_THRESHOLD_L:
             try:
                 await _notify_large_volume(order)
             except Exception as exc:

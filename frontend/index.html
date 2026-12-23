@@ -3909,7 +3909,8 @@ function copyUUID(uuid, btn) {
 
 // Копирование произвольного текста с восстановлением исходной подписи кнопки.
 function copyTextBtn(text, btn) {
-  const orig = btn.textContent;
+  // innerHTML — чтобы вернулась и иконка; запоминаем один раз на случай двойного клика
+  const orig = btn._copyLabel ??= btn.innerHTML;
   const doCopy = () => {
     if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(text);
     const ta = document.createElement('textarea');
@@ -3920,7 +3921,7 @@ function copyTextBtn(text, btn) {
     catch (e) { document.body.removeChild(ta); return Promise.reject(e); }
   };
   doCopy()
-    .then(() => { btn.textContent = '✓ Скопировано'; setTimeout(() => { btn.textContent = orig; }, 1500); })
+    .then(() => { btn.textContent = '✓ Скопировано'; setTimeout(() => { btn.innerHTML = orig; }, 1500); })
     .catch(() => toast('Не удалось скопировать', 'error'));
 }
 
@@ -5957,7 +5958,7 @@ const DOC_STATUS_COLORS = { draft: 'var(--text3)', ready: 'var(--green)', sent: 
 async function loadDocs(orderId) {
   const el = document.getElementById(`docs-${orderId}`);
   if (!el) return;
-  // Ручное выставление счёта (менеджер/админ) — нужно для заявок >= 3000 л,
+  // Ручное выставление счёта (менеджер/админ) — нужно для заявок > 3000 л,
   // где автогенерация отключена, и как общий механизм повторного выставления.
   // Клиент тоже может сам выставить себе счёт по своей заявке (бэкенд это разрешает).
   const isStaff  = currentUser?.role === 'manager' || currentUser?.role === 'admin';
@@ -7856,10 +7857,14 @@ function onOrgSearchInput() {
 
 function orgCardHTML(o) {
   const staff = _isOrgStaff();
-  const req = [
-    o.inn ? `ИНН ${escHtml(o.inn)}` : null,
-    o.kpp ? `КПП ${escHtml(o.kpp)}` : null,
-  ].filter(Boolean).join(' · ');
+  const req = `
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:4px">
+      <span style="font-size:13px;color:var(--text2)">ИНН: ${o.inn
+        ? `<strong style="color:var(--text);user-select:all">${escHtml(o.inn)}</strong>`
+        : 'не указан'}</span>
+      ${o.inn ? `<button type="button" class="btn btn-sm btn-ghost" data-copy="${escHtml(o.inn)}" onclick="copyTextBtn(this.dataset.copy, this)" title="Скопировать ИНН" style="white-space:nowrap">${icon('copy',13)} Копировать</button>` : ''}
+    </div>
+    ${o.kpp ? `<div style="font-size:12px;color:var(--text3);margin-top:2px">КПП ${escHtml(o.kpp)}</div>` : ''}`;
 
   // Коммерческая строка (тариф/кредит) — только для staff
   const commercial = staff ? `<div style="font-size:11px;color:var(--text3);margin-top:4px">
@@ -7872,7 +7877,7 @@ function orgCardHTML(o) {
   <div class="surface-card" style="padding:14px;border:1px solid var(--border);border-radius:12px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
     <div style="min-width:0">
       <div style="font-weight:600;color:var(--text2);word-break:break-word">${escHtml(o.company_name)}</div>
-      <div style="font-size:12px;color:var(--text3);margin-top:2px">${req || '—'}</div>
+      ${req}
     </div>
     <button class="btn btn-sm btn-ghost" onclick="restoreOrg('${o.id}')">Вернуть из архива</button>
   </div>`;
@@ -7900,7 +7905,7 @@ function orgCardHTML(o) {
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px">
       <div>
         <div style="font-weight:600">${escHtml(o.company_name)}${staff && o.manager_comment ? `<span class="comment-text" style="font-weight:400;font-size:12px;color:var(--amber);margin-left:8px" title="Комментарий менеджера (клиент не видит)">— ${escHtml(o.manager_comment)}</span>` : ''}</div>
-        <div style="font-size:12px;color:var(--text3);margin-top:2px">${req || '—'}</div>
+        ${req}
         ${o.legal_address ? `<div style="font-size:12px;color:var(--text3);margin-top:2px">${escHtml(o.legal_address)}</div>` : ''}
         ${commercial}
         ${staff ? _orgSellersLineHTML(o.id) : ''}
@@ -8532,7 +8537,7 @@ async function doCreateOrder() {
     const order = await orderPost('/orders', body);
     _orgSelectWanted = null; // следующая форма — с чистого листа
     if (order.status === 'awaiting_manager') {
-      toast(`Заявка ${order.order_number} создана и отправлена менеджеру на согласование (объём > 3000 л)`);
+      toast(`Заявка ${order.order_number} создана и отправлена менеджеру на согласование${Number(order.volume_requested) > 3000 ? ' (объём > 3000 л)' : ''}`);
     } else {
       toast(`Заявка ${order.order_number} создана!`);
     }

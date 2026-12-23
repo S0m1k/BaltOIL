@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../core/api_client.dart';
 import '../../core/theme.dart';
@@ -586,10 +587,7 @@ class _OrgCard extends StatelessWidget {
     final muted = theme.textTheme.bodySmall?.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
     );
-    final req = [
-      if (org.inn != null) 'ИНН ${org.inn}',
-      if (org.kpp != null) 'КПП ${org.kpp}',
-    ].join(' · ');
+    final inn = org.inn ?? '';
 
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
@@ -625,10 +623,39 @@ class _OrgCard extends StatelessWidget {
                   ),
                 ),
               ),
-            if (req.isNotEmpty)
+            Row(
+              children: [
+                Flexible(
+                  child: Text(
+                    inn.isEmpty ? 'ИНН: не указан' : 'ИНН: $inn',
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                if (inn.isNotEmpty)
+                  IconButton(
+                    icon: const Icon(Icons.copy, size: 18),
+                    color: context.colors.primary,
+                    visualDensity: VisualDensity.compact,
+                    tooltip: 'Скопировать ИНН',
+                    onPressed: () {
+                      Clipboard.setData(ClipboardData(text: inn));
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('ИНН скопирован'),
+                          duration: Duration(seconds: 2),
+                        ),
+                      );
+                    },
+                  ),
+              ],
+            ),
+            if (org.kpp != null)
               Padding(
                 padding: const EdgeInsets.only(top: 2),
-                child: Text(req, style: muted),
+                child: Text('КПП ${org.kpp}', style: muted),
               ),
             if (org.legalAddress != null)
               Padding(

@@ -495,6 +495,18 @@ class LegalProfileResponse(BaseModel):
     no_contract: bool = False  # order_service не формирует такой организации договор
 
 
+def _contract_email(billing_email: str | None, user: User) -> str | None:
+    """Почта покупателя для реквизитов договора.
+
+    Почта для счетов, иначе почта самого клиента. Почту сотрудника не подставляем:
+    договор организации без владельца оформляется на менеджера/админа, и его личный
+    адрес печатался в реквизитах покупателя.
+    """
+    if billing_email:
+        return billing_email
+    return user.email if user.role == UserRole.CLIENT else None
+
+
 @router.get(
     "/users/{user_id}/legal-profile",
     response_model=LegalProfileResponse,
@@ -532,7 +544,7 @@ async def get_user_legal_profile(
             correspondent_account=org.correspondent_account,
             director_name=org.director_name,
             phone=None,
-            email=org.billing_email or user.email,
+            email=_contract_email(org.billing_email, user),
             no_contract=org.no_contract,
         )
 
@@ -556,7 +568,7 @@ async def get_user_legal_profile(
         correspondent_account=profile.correspondent_account,
         director_name=profile.director_name,
         phone=None,
-        email=profile.billing_email or user.email,
+        email=_contract_email(profile.billing_email, user),
     )
 
 

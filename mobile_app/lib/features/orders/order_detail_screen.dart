@@ -1813,7 +1813,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
               const SizedBox(width: 4),
               Flexible(
                 child: Text(
-                  'Объём ≥ 3000 л — на согласовании',
+                  'На согласовании у менеджера',
                   style: TextStyle(fontSize: 12, color: c.primary),
                 ),
               ),
